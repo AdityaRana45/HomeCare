@@ -1,8 +1,8 @@
 import axios from 'axios';
 
 const api = axios.create({
-  baseURL: 'http://127.0.0.1:8000/api',
-  timeout: 15000,
+  baseURL: import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://127.0.0.1:8000/api' : '/api'),
+  timeout: 60000,
   headers: {
     'Content-Type': 'application/json',
     Accept: 'application/json',
@@ -23,9 +23,19 @@ api.interceptors.request.use((config) => {
 
 api.interceptors.response.use(
   (response) => response,
-  (error) => {
+  async (error) => {
+    const config = error.config;
+    const isGet = (config?.method || '').toLowerCase() === 'get';
+    if (!error.response && isGet && config && !config._retried) {
+      config._retried = true;
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      return api(config);
+    }
+
     if (error.code === 'ECONNABORTED' || String(error.message || '').toLowerCase().includes('timeout')) {
-      error.message = 'Request timed out (15s). Please check your server/connection and try again.';
+      error.message = 'Request timed out (60s). Server may still be waking up—please try again.';
+    } else if (!error.response) {
+      error.message = 'Server is waking up (free hosting takes ~30-50s after idle). Please wait a moment and try again.';
     }
     return Promise.reject(error);
   }

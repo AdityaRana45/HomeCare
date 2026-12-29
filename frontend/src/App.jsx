@@ -1,5 +1,6 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import api from './api/axios';
 import { AuthProvider } from './context/AuthContext';
 import Layout from './components/Layout';
 import ProtectedRoute from './components/ProtectedRoute';
@@ -18,6 +19,11 @@ const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
 const ContactUs = lazy(() => import('./pages/ContactUs'));
 
 function App() {
+  // Pre-wake backend on initial page load so login/API calls don't stall on cold start
+  useEffect(() => {
+    api.get('/health').catch(() => {});
+  }, []);
+
   return (
     <AuthProvider>
       <BrowserRouter>
