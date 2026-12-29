@@ -17,7 +17,7 @@ class HomeCareMailer
         ?string $ctaLabel = null,
         ?string $ctaPath = null
     ): void {
-        if (! $email) {
+        if (! $email || str_ends_with(strtolower(trim($email)), '.test')) {
             return;
         }
 
