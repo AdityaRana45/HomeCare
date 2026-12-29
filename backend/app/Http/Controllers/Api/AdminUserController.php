@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Models\Worker;
 use App\Services\HomeCareMailer;
+use App\Services\PasswordOtpService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
@@ -92,8 +93,8 @@ class AdminUserController extends Controller
                 $worker->email,
                 $worker->name,
                 $worker->status === 'active'
-                    ? 'HomeCare Profile Verified & Approved!'
-                    : 'HomeCare Worker Profile Status Update',
+                    ? 'HomeMaintenance Profile Verified & Approved!'
+                    : 'HomeMaintenance Worker Profile Status Update',
                 $worker->status === 'active'
                     ? 'Your Profile Is Verified!'
                     : 'Profile Not Approved',
@@ -104,7 +105,7 @@ class AdminUserController extends Controller
                     ]
                     : [
                         'Your worker profile was not approved by Admin.',
-                        'Please contact HomeCare Support if you need help.',
+                        'Please contact HomeMaintenance Support if you need help.',
                     ],
                 'Open Worker Dashboard',
                 '/worker/dashboard'
@@ -159,5 +160,71 @@ class AdminUserController extends Controller
         return response()->json([
             'message' => 'Worker deleted successfully!',
         ]);
+    }
+
+    public function updateProfile(Request $request)
+    {
+        $admin = $request->user();
+        if (! ($admin instanceof User) || $admin->role !== 'admin') {
+            return response()->json(['message' => 'Access denied. Admins only.'], 403);
+        }
+
+        $validated = $request->validate([
+            'name' => 'required|string|min:2|max:255',
+            'email' => [
+                'required',
+                'email',
+                'max:255',
+                Rule::unique('users', 'email')->ignore($admin->id),
+                Rule::unique('workers', 'email'),
+            ],
+            'phone' => 'nullable|string|max:20',
+            'city' => 'nullable|string|max:100',
+            'address' => 'nullable|string|max:255',
+            'pincode' => 'nullable|string|max:15',
+        ]);
+
+        $admin->update($validated);
+        $admin->refresh();
+
+        return response()->json([
+            'message' => 'Admin profile updated successfully!',
+            'user' => $admin,
+        ]);
+    }
+
+    public function sendPasswordOtp(Request $request)
+    {
+        $admin = $request->user();
+        if (! ($admin instanceof User) || $admin->role !== 'admin') {
+            return response()->json(['message' => 'Access denied. Admins only.'], 403);
+        }
+
+        $res = PasswordOtpService::sendOtp(
+            $admin,
+            "admin_pw_otp:{$admin->id}",
+            'Admin',
+            '/admin/dashboard'
+        );
+
+        return response()->json(['message' => $res['message']], $res['status']);
+    }
+
+    public function updatePasswordWithOtp(Request $request)
+    {
+        $admin = $request->user();
+        if (! ($admin instanceof User) || $admin->role !== 'admin') {
+            return response()->json(['message' => 'Access denied. Admins only.'], 403);
+        }
+
+        $res = PasswordOtpService::verifyAndUpdate(
+            $request,
+            $admin,
+            "admin_pw_otp:{$admin->id}",
+            'Admin',
+            '/admin/dashboard'
+        );
+
+        return response()->json(['message' => $res['message']], $res['status']);
     }
 }

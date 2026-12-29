@@ -17,6 +17,9 @@ class HomeCareNotificationMail extends Mailable
     public array $lines;
     public ?string $ctaLabel;
     public ?string $ctaUrl;
+    public ?string $otpCode;
+    public ?string $replyHighlight;
+    public ?string $originalQuote;
 
     public function __construct(
         string $subjectText,
@@ -24,7 +27,10 @@ class HomeCareNotificationMail extends Mailable
         string $recipientName,
         array $lines,
         ?string $ctaLabel = null,
-        ?string $ctaUrl = null
+        ?string $ctaUrl = null,
+        ?string $otpCode = null,
+        ?string $replyHighlight = null,
+        ?string $originalQuote = null
     ) {
         $this->subject($subjectText);
         $this->heading = $heading;
@@ -32,6 +38,9 @@ class HomeCareNotificationMail extends Mailable
         $this->lines = $lines;
         $this->ctaLabel = $ctaLabel;
         $this->ctaUrl = $ctaUrl;
+        $this->otpCode = $otpCode;
+        $this->replyHighlight = $replyHighlight;
+        $this->originalQuote = $originalQuote;
     }
 
     public function envelope(): Envelope

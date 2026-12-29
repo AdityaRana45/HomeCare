@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Models\Worker;
 use App\Services\HomeCareMailer;
+use App\Services\PasswordOtpService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -176,10 +177,10 @@ class AuthController extends Controller
             HomeCareMailer::send(
                 $account->email,
                 $account->name,
-                'Reset Your HomeCare Password',
+                'Reset Your HomeMaintenance Password',
                 'Password Reset Request',
                 [
-                    'We received a request to reset the password for your HomeCare account.',
+                    'We received a request to reset the password for your HomeMaintenance account.',
                     'Click the button below to choose a new password. This link expires in 60 minutes.',
                     'If you did not request a password reset, you can safely ignore this email.',
                 ],
@@ -246,10 +247,10 @@ class AuthController extends Controller
         HomeCareMailer::send(
             $account->email,
             $account->name,
-            'Your HomeCare Password Was Changed',
+            'Your HomeMaintenance Password Was Changed',
             'Password Updated Successfully',
             [
-                'Your HomeCare account password was just reset.',
+                'Your HomeMaintenance account password was just reset.',
                 'You can now login with your new password.',
             ],
             'Login Now',
@@ -259,5 +260,148 @@ class AuthController extends Controller
         return response()->json([
             'message' => 'Password reset successful! You can now login with your new password.',
         ]);
+    }
+
+    public function updateCustomerProfile(Request $request)
+    {
+        $user = $request->user();
+        if (! ($user instanceof User) || $user->role !== 'customer') {
+            return response()->json(['message' => 'Customers only.'], 403);
+        }
+
+        $validated = $request->validate([
+            'name' => 'required|string|min:2|max:255',
+            'phone' => ['required', 'string', 'regex:/^[0-9+\-\s]{10,15}$/'],
+            'city' => 'required|string|min:2|max:100',
+            'address' => 'required|string|min:5|max:255',
+            'pincode' => ['required', 'string', 'regex:/^[0-9A-Za-z\s-]{4,10}$/'],
+        ], [
+            'phone.regex' => 'Please enter a valid phone number (10 to 15 digits).',
+            'pincode.regex' => 'Please enter a valid pincode (4 to 10 characters).',
+        ]);
+
+        $user->update($validated);
+        $user->refresh();
+
+        return response()->json([
+            'message' => 'Your profile has been updated!',
+            'user' => $user,
+        ]);
+    }
+
+    public function updateCustomerPassword(Request $request)
+    {
+        $user = $request->user();
+        if (! ($user instanceof User) || $user->role !== 'customer') {
+            return response()->json(['message' => 'Customers only.'], 403);
+        }
+
+        $validated = $request->validate([
+            'current_password' => 'required|string',
+            'password' => [
+                'required',
+                'string',
+                'min:6',
+                'confirmed',
+                'regex:/^(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).+$/',
+            ],
+        ], [
+            'password.regex' => 'Password must contain at least 1 capital letter, 1 number, and 1 special character.',
+        ]);
+
+        if (! Hash::check($validated['current_password'], $user->password)) {
+            return response()->json([
+                'message' => 'Current password is incorrect.',
+            ], 422);
+        }
+
+        $user->update(['password' => $validated['password']]);
+
+        HomeCareMailer::send(
+            $user->email,
+            $user->name,
+            'HomeMaintenance Password Changed',
+            'Your Password Was Updated',
+            [
+                'Your HomeMaintenance account password was changed from My Profile.',
+                'If you did not make this change, reset your password immediately.',
+            ],
+            'Open My Profile',
+            '/customer/dashboard?tab=profile'
+        );
+
+        return response()->json([
+            'message' => 'Password updated successfully!',
+        ]);
+    }
+
+    public function sendCustomerPasswordOtp(Request $request)
+    {
+        $user = $request->user();
+        if (! ($user instanceof User) || $user->role !== 'customer') {
+            return response()->json(['message' => 'Customers only.'], 403);
+        }
+
+        $res = PasswordOtpService::sendOtp(
+            $user,
+            "customer_pw_otp:{$user->id}",
+            'Customer',
+            '/customer/dashboard?tab=profile'
+        );
+
+        return response()->json(['message' => $res['message']], $res['status']);
+    }
+
+    public function updateCustomerPasswordWithOtp(Request $request)
+    {
+        $user = $request->user();
+        if (! ($user instanceof User) || $user->role !== 'customer') {
+            return response()->json(['message' => 'Customers only.'], 403);
+        }
+
+        $res = PasswordOtpService::verifyAndUpdate(
+            $request,
+            $user,
+            "customer_pw_otp:{$user->id}",
+            'Customer',
+            '/customer/dashboard?tab=profile'
+        );
+
+        return response()->json(['message' => $res['message']], $res['status']);
+    }
+
+    public function sendWorkerPasswordOtp(Request $request)
+    {
+        $worker = $request->user();
+        if (! ($worker instanceof Worker)) {
+            return response()->json(['message' => 'Workers only.'], 403);
+        }
+
+        $res = PasswordOtpService::sendOtp(
+            $worker,
+            "worker_pw_otp:{$worker->id}",
+            'Worker',
+            '/worker/dashboard'
+        );
+
+        return response()->json(['message' => $res['message']], $res['status']);
+    }
+
+    public function updateWorkerPasswordWithOtp(Request $request)
+    {
+        $worker = $request->user();
+        if (! ($worker instanceof Worker)) {
+            return response()->json(['message' => 'Workers only.'], 403);
+        }
+
+        $res = PasswordOtpService::verifyAndUpdate(
+            $request,
+            $worker,
+            "worker_pw_otp:{$worker->id}",
+            'Worker',
+            '/worker/dashboard'
+        );
+
+        return response()->json(['message' => $res['message']], $res['status']);
     }
 }

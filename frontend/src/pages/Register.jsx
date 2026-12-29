@@ -201,7 +201,7 @@ function Register() {
     } catch (err) {
       const errors = err.response?.data?.errors;
       const firstError = errors ? Object.values(errors)[0][0] : null;
-      setError(firstError || err.response?.data?.message || 'Could not create account.');
+      setError(firstError || err.response?.data?.message || err.message || 'Could not create account.');
     } finally {
       setLoading(false);
     }
@@ -221,7 +221,7 @@ function Register() {
     <div className="clay-card" style={{ maxWidth: '620px', margin: '24px auto' }}>
       <div style={{ textAlign: 'center', marginBottom: '20px' }}>
         <span
-          className="clay-purple"
+          className="clay-mint"
           style={{
             display: 'inline-flex',
             width: '54px',
@@ -236,7 +236,7 @@ function Register() {
         </span>
         <h2 style={{ fontSize: '24px', fontWeight: '800' }}>Create Your Account</h2>
         <p style={{ fontSize: '14px', color: '#64748b', marginTop: '4px' }}>
-          Choose what you want to do on HomeCare (<Req /> required)
+          Choose what you want to do on HomeMaintenance (<Req /> required)
         </p>
       </div>
 
@@ -678,8 +678,8 @@ function Register() {
               />
               <span>
                 {role === 'worker'
-                  ? 'All my details, photo, ID card, and work certificate are real, and I agree to HomeCare Terms.'
-                  : 'I agree to the HomeCare Terms and Privacy Policy.'}{' '}
+                  ? 'All my details, photo, ID card, and work certificate are real, and I agree to HomeMaintenance Terms.'
+                  : 'I agree to the HomeMaintenance Terms and Privacy Policy.'}{' '}
                 <Req />
               </span>
             </label>
@@ -717,7 +717,7 @@ function Register() {
 
       <p style={{ marginTop: '18px', textAlign: 'center', fontSize: '14px', color: '#64748b' }}>
         Already have an account?{' '}
-        <Link to="/login" style={{ color: '#4f46e5', fontWeight: '700' }}>
+        <Link to="/login" style={{ color: '#059669', fontWeight: '700' }}>
           Login
         </Link>
       </p>

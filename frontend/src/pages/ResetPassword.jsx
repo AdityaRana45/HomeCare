@@ -56,7 +56,7 @@ function ResetPassword() {
     <div className="clay-card" style={{ maxWidth: '450px', margin: '30px auto' }}>
       <div style={{ textAlign: 'center', marginBottom: '22px' }}>
         <span
-          className="clay-purple"
+          className="clay-mint"
           style={{
             display: 'inline-flex',
             width: '52px',
@@ -71,7 +71,7 @@ function ResetPassword() {
         </span>
         <h2 style={{ fontSize: '24px', fontWeight: '800' }}>Reset Password</h2>
         <p style={{ fontSize: '14px', color: '#64748b', marginTop: '4px' }}>
-          Choose a strong new password for your HomeCare account.
+          Choose a strong new password for your HomeMaintenance account.
         </p>
       </div>
 

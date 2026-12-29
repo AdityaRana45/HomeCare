@@ -5,14 +5,17 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Service;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 
 class ServiceController extends Controller
 {
     public function index()
     {
-        $services = Service::where('is_active', true)
-            ->orderBy('id', 'asc')
-            ->get();
+        $services = Cache::remember('services:active', 300, function () {
+            return Service::where('is_active', true)
+                ->orderBy('id', 'asc')
+                ->get();
+        });
 
         return response()->json([
             'services' => $services,
@@ -38,6 +41,7 @@ class ServiceController extends Controller
 
         $validated = $this->validateService($request);
         $service = Service::create($validated);
+        Cache::forget('services:active');
 
         return response()->json([
             'message' => 'Service added successfully!',
@@ -54,6 +58,7 @@ class ServiceController extends Controller
         $validated = $this->validateService($request);
         $service->update($validated);
         $service->refresh();
+        Cache::forget('services:active');
 
         return response()->json([
             'message' => 'Service updated successfully!',
@@ -68,6 +73,7 @@ class ServiceController extends Controller
         }
 
         $service->delete();
+        Cache::forget('services:active');
 
         return response()->json([
             'message' => 'Service deleted successfully!',
@@ -94,8 +100,8 @@ class ServiceController extends Controller
             'location' => $data['location'],
             'price' => $data['price'],
             'duration' => $data['duration'],
-            'icon' => $data['icon'] ?: '🔧',
-            'color_class' => $data['color_class'] ?: 'clay-blue',
+            'icon' => ($data['icon'] ?? null) ?: '🔧',
+            'color_class' => ($data['color_class'] ?? null) ?: 'clay-blue',
             'description' => $data['description'] ?? '',
             'is_active' => array_key_exists('is_active', $data) ? (bool) $data['is_active'] : true,
         ];

@@ -60,7 +60,7 @@ class ServiceSeeder extends Seeder
                 'price' => 2499,
                 'duration' => '1 day',
                 'icon' => '🎨',
-                'color_class' => 'clay-purple',
+                'color_class' => 'clay-rose',
                 'description' => 'Smooth wall touch-ups and a fresh 2-coat paint finish.',
             ],
             [
@@ -120,7 +120,7 @@ class ServiceSeeder extends Seeder
                 'price' => 649,
                 'duration' => '2 hrs',
                 'icon' => '🍳',
-                'color_class' => 'clay-purple',
+                'color_class' => 'clay-orange',
                 'description' => 'Fresh, healthy home-style meals cooked cleanly in your kitchen.',
             ],
             [

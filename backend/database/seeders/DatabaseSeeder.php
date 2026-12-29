@@ -18,7 +18,7 @@ class DatabaseSeeder extends Seeder
         User::updateOrCreate(
             ['email' => 'admin@homecare.test'],
             [
-                'name' => 'HomeCare Admin',
+                'name' => 'HomeMaintenance Admin',
                 'phone' => '9999999999',
                 'role' => 'admin',
                 'status' => 'active',

@@ -16,10 +16,12 @@ function ForgotPassword() {
     setLoading(true);
 
     try {
-      const res = await api.post('/forgot-password', { email: email.trim() });
+      const res = await api.post('/forgot-password', {
+        email: email.trim(),
+      });
       setMessage(res.data.message);
     } catch (err) {
-      setError(err.response?.data?.message || 'Could not send reset link.');
+      setError(err.response?.data?.message || err.message || 'Could not send reset link.');
     } finally {
       setLoading(false);
     }
@@ -29,7 +31,7 @@ function ForgotPassword() {
     <div className="clay-card" style={{ maxWidth: '440px', margin: '30px auto' }}>
       <div style={{ textAlign: 'center', marginBottom: '22px' }}>
         <span
-          className="clay-purple"
+          className="clay-mint"
           style={{
             display: 'inline-flex',
             width: '52px',
@@ -104,7 +106,7 @@ function ForgotPassword() {
 
       <p style={{ marginTop: '18px', textAlign: 'center', fontSize: '14px', color: '#64748b' }}>
         Remembered your password?{' '}
-        <Link to="/login" style={{ color: '#4f46e5', fontWeight: '700' }}>
+        <Link to="/login" style={{ color: '#059669', fontWeight: '700' }}>
           Back to Login
         </Link>
       </p>

@@ -35,7 +35,7 @@ function ContactUs() {
     } catch (err) {
       const errors = err.response?.data?.errors;
       const firstError = errors ? Object.values(errors)[0][0] : null;
-      setError(firstError || err.response?.data?.message || 'Failed to send message.');
+      setError(firstError || err.response?.data?.message || err.message || 'Failed to send message.');
     } finally {
       setLoading(false);
     }

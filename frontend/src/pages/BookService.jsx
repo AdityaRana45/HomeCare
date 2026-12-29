@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { FiCheck, FiClock, FiCreditCard, FiLock, FiMapPin, FiStar } from 'react-icons/fi';
+import { FiCheck, FiChevronDown, FiChevronUp, FiClock, FiCreditCard, FiLock, FiMapPin, FiStar, FiX } from 'react-icons/fi';
 import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
+import useAutoRefresh from '../hooks/useAutoRefresh';
 import ServiceIcon from '../components/ServiceIcon';
+import LocationMapPicker from '../components/LocationMapPicker';
 
 const TIME_SLOTS = [
   '09:00 AM - 11:00 AM',
@@ -33,11 +35,14 @@ function BookService() {
     city: user?.city || '',
     state: '',
     pincode: user?.pincode || '',
+    latitude: '',
+    longitude: '',
     notes: '',
   });
 
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
+  const [showMap, setShowMap] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -81,6 +86,28 @@ function BookService() {
     };
   }, [serviceId]);
 
+  // Refresh live service prices and verified workers list every 8s
+  useAutoRefresh(async () => {
+    const [srvRes, workersRes] = await Promise.all([
+      api.get('/services'),
+      api.get(`/services/${serviceId}/workers`),
+    ]);
+    const found = (srvRes.data?.services || []).find(
+      (item) => String(item.id) === String(serviceId)
+    );
+    if (found) setService(found);
+
+    const workerList = workersRes.data?.workers || [];
+    setWorkers(workerList);
+    setSelectedWorkerId((prev) =>
+      prev && workerList.some((w) => String(w.id) === prev)
+        ? prev
+        : workerList[0]
+        ? String(workerList[0].id)
+        : ''
+    );
+  }, 8000, Boolean(serviceId));
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setSubmitError('');
@@ -103,6 +130,8 @@ function BookService() {
         city: form.city.trim(),
         state: form.state.trim(),
         pincode: form.pincode.trim(),
+        latitude: form.latitude === '' ? null : Number(form.latitude),
+        longitude: form.longitude === '' ? null : Number(form.longitude),
         notes: form.notes.trim(),
       });
 
@@ -163,7 +192,7 @@ function BookService() {
               <ServiceIcon category={service.category} size={24} />
             </div>
             <div>
-              <span style={{ fontSize: '12px', fontWeight: '700', color: '#4f46e5', textTransform: 'uppercase' }}>
+              <span style={{ fontSize: '12px', fontWeight: '700', color: '#059669', textTransform: 'uppercase' }}>
                 {service.category}
               </span>
               <h1 style={{ fontSize: '24px', fontWeight: '800' }}>{service.title}</h1>
@@ -211,8 +240,8 @@ function BookService() {
                         textAlign: 'left',
                         padding: '12px 14px',
                         borderRadius: '14px',
-                        border: isPicked ? '2px solid #4f46e5' : '1px solid #cbd5e1',
-                        background: isPicked ? '#eef2ff' : '#ffffff',
+                        border: isPicked ? '2px solid #059669' : '1px solid #cbd5e1',
+                        background: isPicked ? '#ecfdf5' : '#ffffff',
                         display: 'flex',
                         alignItems: 'center',
                         gap: '12px',
@@ -292,7 +321,7 @@ function BookService() {
                         )}
                       </div>
 
-                      <strong style={{ color: '#4f46e5', fontSize: '13px' }}>
+                      <strong style={{ color: '#059669', fontSize: '13px' }}>
                         {isPicked ? '✓ Selected' : 'Select'}
                       </strong>
                     </button>
@@ -342,6 +371,120 @@ function BookService() {
           <p style={{ fontWeight: '700', fontSize: '15px', marginBottom: '10px' }}>
             3. Visit Address &amp; Contact <Req />
           </p>
+
+          <div
+            style={{
+              background: '#f8fafc',
+              border: '1px solid #e2e8f0',
+              borderRadius: '16px',
+              padding: '12px 14px',
+              marginBottom: '14px',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '10px',
+                flexWrap: 'wrap',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <FiMapPin size={16} color="#059669" aria-hidden="true" />
+                <div>
+                  <span style={{ fontWeight: '700', fontSize: '13.5px', color: '#1e293b' }}>
+                    Pin Location on Map{' '}
+                  </span>
+                  <span
+                    style={{
+                      fontSize: '11px',
+                      fontWeight: '700',
+                      color: '#64748b',
+                      background: '#e2e8f0',
+                      padding: '2px 7px',
+                      borderRadius: '999px',
+                      marginLeft: '4px',
+                    }}
+                  >
+                    Optional
+                  </span>
+                  <p style={{ margin: '2px 0 0', fontSize: '12px', color: '#64748b' }}>
+                    {form.latitude !== '' && form.longitude !== ''
+                      ? `Map pin attached (${Number(form.latitude).toFixed(4)}, ${Number(form.longitude).toFixed(4)})`
+                      : 'Optional: drop a pin to auto-fill address or help your worker navigate.'}
+                  </p>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                {form.latitude !== '' && form.longitude !== '' && (
+                  <button
+                    type="button"
+                    onClick={() => setForm((prev) => ({ ...prev, latitude: '', longitude: '' }))}
+                    className="clay-btn clay-btn-secondary"
+                    style={{
+                      padding: '6px 10px',
+                      fontSize: '12px',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                    }}
+                  >
+                    <FiX size={13} aria-hidden="true" />
+                    Clear Pin
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowMap((v) => !v)}
+                  className="clay-btn clay-btn-secondary"
+                  style={{
+                    padding: '6px 12px',
+                    fontSize: '12.5px',
+                    fontWeight: '700',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                  }}
+                >
+                  {showMap ? (
+                    <>
+                      Hide Map <FiChevronUp size={14} aria-hidden="true" />
+                    </>
+                  ) : (
+                    <>
+                      {form.latitude !== '' && form.longitude !== '' ? 'Edit Pin' : 'Open Map'}{' '}
+                      <FiChevronDown size={14} aria-hidden="true" />
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {showMap && (
+              <div style={{ marginTop: '12px' }}>
+                <LocationMapPicker
+                  latitude={form.latitude}
+                  longitude={form.longitude}
+                  defaultCity={form.city || user?.city || ''}
+                  height="240px"
+                  onLocationSelect={(loc) => {
+                    setForm((prev) => ({
+                      ...prev,
+                      latitude: loc.latitude,
+                      longitude: loc.longitude,
+                      address: loc.address || prev.address,
+                      city: loc.city || prev.city,
+                      state: loc.state || prev.state,
+                      pincode: loc.pincode || prev.pincode,
+                    }));
+                  }}
+                />
+              </div>
+            )}
+          </div>
+
           <div className="form-grid-2" style={{ marginBottom: '12px' }}>
             <div>
               <label style={{ display: 'block', marginBottom: '6px', fontWeight: '600', fontSize: '13px' }}>
@@ -459,7 +602,7 @@ function BookService() {
           >
             <FiLock size={15} aria-hidden="true" />
             <span>
-              <strong>HomeCare Escrow Protection (₹{service.price}):</strong> Your payment is held safely by HomeCare. It is <strong>100% auto-refunded</strong> if the worker declines. If you cancel before acceptance, <strong>90% is refunded</strong> (10% platform charge deducted).
+              <strong>HomeMaintenance Escrow Protection (₹{service.price}):</strong> Your payment is held safely by HomeMaintenance. It is <strong>100% auto-refunded</strong> if the worker declines. If you cancel before acceptance, <strong>90% is refunded</strong> (10% platform charge deducted).
             </span>
           </div>
 

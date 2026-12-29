@@ -41,7 +41,7 @@ function HeroSection() {
         {/* Left Side: Simple, Clear Value & Actions */}
         <div className="hero-left">
           <span
-            className="clay-purple"
+            className="clay-mint"
             style={{
               display: 'inline-block',
               padding: '6px 16px',
@@ -80,7 +80,7 @@ function HeroSection() {
               <span style={{ color: '#2563eb' }}>✓</span> Clear Pricing
             </span>
             <span className="hero-trust-pill">
-              <span style={{ color: '#7c3aed' }}>✓</span> Safe Online Pay
+              <span style={{ color: '#d97706' }}>✓</span> Safe Online Pay
             </span>
           </div>
         </div>
@@ -106,7 +106,12 @@ function HeroSection() {
                       key={item.id}
                       className={`hero-img-layer ${isActive ? 'active' : ''}`}
                     >
-                      <img src={item.src} alt={item.label} />
+                      <img
+                        src={item.src}
+                        alt={item.label}
+                        loading={setIdx === 0 ? 'eager' : 'lazy'}
+                        decoding="async"
+                      />
                       <span className="hero-img-label">{item.label}</span>
                     </div>
                   );

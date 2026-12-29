@@ -1,14 +1,15 @@
-# HomeCare — Home Maintenance & Service Booking Platform
+# HomeMaintenance — Home Maintenance & Service Booking Platform
 
-**HomeCare** is a full-stack home services marketplace built with **React (Vite)** and **Laravel 12 (REST API + MySQL + Sanctum)** featuring **Stripe Checkout & Refunds**, **Escrow Payments**, an **80% / 20% Worker–Platform Split**, **PDF Booking Receipts**, **Worker Withdrawals**, and **SMTP Email Notifications**.
+**HomeMaintenance** is a full-stack home services marketplace built with **React (Vite)** and **Laravel 12 (REST API + MySQL + Sanctum)** featuring **Stripe Checkout & Refunds**, **Escrow Payments**, an **80% / 20% Worker–Platform Split**, **PDF Booking Receipts**, **Worker Withdrawals**, and **SMTP Email Notifications**.
 
 ---
 
 ## Screenshots
 
-### Home Page & Service Categories
+### Home Page, Service Categories & Contact Us
 ![Home Hero](./images/home-hero.jpg)
-![Service Categories & Footer](./images/services-categories.jpg)
+![Service Categories, About Us & Footer](./images/services-categories.jpg)
+![Contact Us](./images/contact-us.jpg)
 
 ### Multi-Step Signup (Customer & Verified Worker)
 ![Create Account](./images/signup.jpg)
@@ -17,9 +18,12 @@
 ![Stripe Checkout](./images/stripe-checkout.png)
 ![Booking Confirmation & Receipt](./images/booking-confirmation.jpg)
 
-### Worker & Admin Dashboards
+### Customer, Worker & Admin Dashboards
+![Customer Dashboard](./images/customer-dashboard.jpg)
 ![Worker Dashboard](./images/worker-dashboard.jpg)
 ![Admin Dashboard](./images/admin-dashboard.jpg)
+![Admin Contact Us Messages](./images/admin-contact-messages.jpg)
+![Admin Services & Pricing](./images/admin-services.jpg)
 
 ---
 
@@ -28,7 +32,7 @@
 ### Customers
 - Browse live services & transparent prices managed by Admin.
 - Pick an **Admin-verified worker** with live **star ratings & customer reviews**, date/time slot (with double-booking protection), and full visit address.
-- Pay upfront safely into **HomeCare Escrow** via **Stripe Checkout**.
+- Pay upfront safely into **HomeMaintenance Escrow** via **Stripe Checkout**.
 - View **Booking Confirmation & Download PDF Receipt** (`jsPDF`).
 - Cancel before worker acceptance (**10% platform fee deducted, 90% auto-refunded via Stripe**).
 - Confirm completed work and submit **1–5 star ratings & reviews**.
@@ -42,7 +46,7 @@
 - Request **UPI / Bank Withdrawals** and track UTR payout history.
 
 ### Admin Control Panel
-- Platform overview with charts, **Total Transactions Volume**, **HomeCare Total Profit** (20% commission + 10% cancellation fees), **Transactions Ledger**, and **Customer Reviews**.
+- Platform overview with charts, **Total Transactions Volume**, **HomeMaintenance Total Profit** (20% commission + 10% cancellation fees), **Transactions Ledger**, and **Customer Reviews**.
 - Review worker documents (Photo, ID Front/Back, Certificate) and **Accept / Reject** workers.
 - Full CRUD for **Users**, **Workers**, **Services & Pricing**, **Bookings & Refunds**, **Worker Withdrawals (Mark Paid with UTR / Reject)**, and **Contact Us** messages.
 
@@ -86,8 +90,8 @@ MAIL_HOST=sandbox.smtp.mailtrap.io
 MAIL_PORT=2525
 MAIL_USERNAME=your_mailtrap_username
 MAIL_PASSWORD=your_mailtrap_password
-MAIL_FROM_ADDRESS="noreply@homecare.test"
-MAIL_FROM_NAME="HomeCare"
+MAIL_FROM_ADDRESS="noreply@homemaintenance.test"
+MAIL_FROM_NAME="HomeMaintenance"
 ```
 
 Run migrations, seed the 12 default services, link storage, and start the server:

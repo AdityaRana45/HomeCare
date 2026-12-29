@@ -30,7 +30,7 @@ function Footer() {
               }}
             >
               <span
-                className="clay-purple"
+                className="clay-mint"
                 style={{
                   width: '32px',
                   height: '32px',
@@ -44,7 +44,7 @@ function Footer() {
                 <FiHome size={16} aria-hidden="true" />
               </span>
               <span>
-                Home<span style={{ color: '#a5b4fc' }}>Care</span>
+                Home<span style={{ color: '#34d399' }}>Maintenance</span>
               </span>
             </div>
             <p style={{ fontSize: '14px', lineHeight: '1.6', color: '#cbd5e1' }}>
@@ -83,7 +83,7 @@ function Footer() {
               Support
             </h4>
             <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '14px', color: '#cbd5e1' }}>
-              <li>support@homecare.test</li>
+              <li>support@homemaintenance.test</li>
               <li>Mon – Sat: 8:00 AM – 8:00 PM</li>
               <li>Verified Workers • Online Payments</li>
               <li><Link to="/contact-us" className="nav-link-soft" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}><FiPhone size={14} aria-hidden="true" /> Contact Us</Link></li>
@@ -101,7 +101,7 @@ function Footer() {
             color: '#cbd5e1',
           }}
         >
-          © {new Date().getFullYear()} <strong style={{ color: '#ffffff' }}>HomeCare</strong> – Home Maintenance Platform. All rights reserved.
+          © {new Date().getFullYear()} <strong style={{ color: '#ffffff' }}>HomeMaintenance</strong> – Trusted Home Services Platform. All rights reserved.
         </div>
         </footer>
       </Reveal>

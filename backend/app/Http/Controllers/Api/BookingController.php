@@ -111,7 +111,7 @@ class BookingController extends Controller
         $booking = $this->createBookingRecord($user, $service, $worker, $validated);
 
         return response()->json([
-            'message' => "Paid ₹{$booking->total_amount} into HomeCare Escrow! Waiting for {$worker->name} to accept.",
+            'message' => "Paid ₹{$booking->total_amount} into HomeMaintenance Escrow! Waiting for {$worker->name} to accept.",
             'booking' => $booking,
         ], 201);
     }
@@ -146,7 +146,7 @@ class BookingController extends Controller
                         'unit_amount' => (int) round($service->price * 100),
                         'product_data' => [
                             'name' => $service->title,
-                            'description' => "HomeCare ({$service->category}) with {$worker->name} on {$validated['scheduled_date']} ({$validated['scheduled_time']})",
+                            'description' => "HomeMaintenance ({$service->category}) with {$worker->name} on {$validated['scheduled_date']} ({$validated['scheduled_time']})",
                         ],
                     ],
                     'quantity' => 1,
@@ -163,6 +163,8 @@ class BookingController extends Controller
                     'city' => mb_substr($validated['city'], 0, 100),
                     'state' => mb_substr($validated['state'], 0, 100),
                     'pincode' => $validated['pincode'],
+                    'latitude' => isset($validated['latitude']) ? (string) $validated['latitude'] : '',
+                    'longitude' => isset($validated['longitude']) ? (string) $validated['longitude'] : '',
                     'notes' => mb_substr($validated['notes'] ?? '', 0, 450),
                 ],
                 'success_url' => "{$frontendUrl}/booking/confirmed?session_id={CHECKOUT_SESSION_ID}",
@@ -236,6 +238,8 @@ class BookingController extends Controller
             'city' => $meta['city'] ?? $user->city,
             'state' => $meta['state'] ?? null,
             'pincode' => $meta['pincode'] ?? $user->pincode,
+            'latitude' => ($meta['latitude'] ?? '') !== '' ? (float) $meta['latitude'] : null,
+            'longitude' => ($meta['longitude'] ?? '') !== '' ? (float) $meta['longitude'] : null,
             'notes' => $meta['notes'] ?? null,
         ];
 
@@ -253,7 +257,7 @@ class BookingController extends Controller
         );
 
         return response()->json([
-            'message' => "Stripe payment of ₹{$booking->total_amount} received into HomeCare Escrow! Waiting for {$worker->name} to accept.",
+            'message' => "Stripe payment of ₹{$booking->total_amount} received into HomeMaintenance Escrow! Waiting for {$worker->name} to accept.",
             'booking' => $booking,
         ], 201);
     }
@@ -526,7 +530,10 @@ class BookingController extends Controller
             return response()->json(['message' => 'Only uncredited Escrow payments can be refunded.'], 422);
         }
 
-        $refunded = $this->refundBooking($booking, 'refunded', 0);
+        $deductFee = $request->boolean('deduct_fee');
+        $cancellationFee = $deductFee ? round((float) $booking->total_amount * 0.10, 2) : 0;
+
+        $refunded = $this->refundBooking($booking, 'refunded', $cancellationFee);
         $refunded->load([
             'service:id,title,category,price',
             'customer:id,name,email,phone',
@@ -536,18 +543,23 @@ class BookingController extends Controller
         HomeCareMailer::send(
             $refunded->customer?->email,
             $refunded->customer?->name ?? 'Customer',
-            "Booking #{$refunded->id} Refunded by HomeCare",
-            'Full Refund Processed',
-            [
+            $deductFee
+                ? "Booking #{$refunded->id} Refunded (10% Fee Deducted)"
+                : "Booking #{$refunded->id} Refunded by HomeMaintenance",
+            $deductFee ? 'Refund Processed (90%)' : 'Full Refund Processed',
+            array_filter([
                 "Service: {$refunded->service?->title}",
+                $deductFee ? "10% Platform Fee Deducted: ₹{$refunded->cancellation_fee}" : null,
                 "Refund Amount: ₹{$refunded->refund_amount}",
-            ],
+            ]),
             'View My Bookings',
             '/customer/dashboard'
         );
 
         return response()->json([
-            'message' => "Refunded ₹{$refunded->refund_amount} to customer and closed booking.",
+            'message' => $deductFee
+                ? "Refunded ₹{$refunded->refund_amount} (10% fee ₹{$refunded->cancellation_fee} deducted) and closed booking."
+                : "Refunded ₹{$refunded->refund_amount} to customer and closed booking.",
             'booking' => $refunded,
         ]);
     }
@@ -570,6 +582,8 @@ class BookingController extends Controller
             'city' => 'required|string|min:2|max:100',
             'state' => 'required|string|min:2|max:100',
             'pincode' => ['required', 'string', 'regex:/^[0-9A-Za-z\s-]{4,10}$/'],
+            'latitude' => 'nullable|numeric|between:-90,90',
+            'longitude' => 'nullable|numeric|between:-180,180',
             'notes' => 'nullable|string|max:500',
         ], [
             'contact_phone.regex' => 'Please enter a valid 10 to 15 digit contact phone number.',
@@ -628,6 +642,8 @@ class BookingController extends Controller
             'city' => $data['city'] ?? $user->city,
             'state' => ($data['state'] ?? '') !== '' ? $data['state'] : null,
             'pincode' => $data['pincode'] ?? $user->pincode,
+            'latitude' => isset($data['latitude']) && $data['latitude'] !== '' ? (float) $data['latitude'] : null,
+            'longitude' => isset($data['longitude']) && $data['longitude'] !== '' ? (float) $data['longitude'] : null,
             'notes' => ($data['notes'] ?? '') !== '' ? $data['notes'] : null,
             'total_amount' => $total,
             'platform_fee' => $platformFee,
@@ -649,7 +665,7 @@ class BookingController extends Controller
         HomeCareMailer::send(
             $user->email,
             $user->name,
-            "HomeCare Booking Confirmed (#{$booking->id})",
+            "HomeMaintenance Booking Confirmed (#{$booking->id})",
             'Booking Confirmed & Payment Held in Escrow',
             [
                 "Service: {$service->title}",
@@ -742,7 +758,7 @@ class BookingController extends Controller
             HomeCareMailer::send(
                 $done->worker?->email,
                 $done->worker?->name ?? 'Worker',
-                "₹{$done->worker_earning} Credited to Your HomeCare Wallet!",
+                "₹{$done->worker_earning} Credited to Your HomeMaintenance Wallet!",
                 'Job Completed — 80% Earning Credited',
                 [
                     "Booking #{$done->id} ({$done->service?->title}) is confirmed complete.",
@@ -755,8 +771,8 @@ class BookingController extends Controller
             HomeCareMailer::send(
                 $done->customer?->email,
                 $done->customer?->name ?? 'Customer',
-                "HomeCare Booking #{$done->id} Completed",
-                'Thank You for Choosing HomeCare!',
+                "HomeMaintenance Booking #{$done->id} Completed",
+                'Thank You for Choosing HomeMaintenance!',
                 [
                     "Service: {$done->service?->title} by {$done->worker?->name}",
                     "Amount Paid: ₹{$done->total_amount}",

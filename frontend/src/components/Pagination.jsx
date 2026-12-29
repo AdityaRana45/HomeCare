@@ -4,6 +4,7 @@ function Pagination({
   perPage,
   onPageChange,
   onPerPageChange,
+  perPageOptions = [10, 15, 20],
 }) {
   const totalPages = Math.max(1, Math.ceil(totalItems / perPage));
   const safePage = Math.min(currentPage, totalPages);
@@ -29,9 +30,11 @@ function Pagination({
           style={{ width: 'auto', padding: '5px 10px', fontSize: '13px' }}
           aria-label="Rows per page"
         >
-          <option value={10}>10 / page</option>
-          <option value={15}>15 / page</option>
-          <option value={20}>20 / page</option>
+          {perPageOptions.map((opt) => (
+            <option key={opt} value={opt}>
+              {opt} / page
+            </option>
+          ))}
         </select>
       </div>
 

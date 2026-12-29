@@ -20,6 +20,8 @@ class Worker extends Authenticatable
         'pincode',
         'status',
         'wallet_balance',
+        'stripe_account_id',
+        'stripe_onboarded',
         'password',
         'categories',
         'experience_years',
@@ -40,6 +42,7 @@ class Worker extends Authenticatable
     protected $casts = [
         'categories' => 'array',
         'wallet_balance' => 'float',
+        'stripe_onboarded' => 'boolean',
         'password' => 'hashed',
     ];
 

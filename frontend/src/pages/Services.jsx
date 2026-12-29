@@ -3,9 +3,12 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { FiCheck, FiClock, FiMapPin } from 'react-icons/fi';
 import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
+import useAutoRefresh from '../hooks/useAutoRefresh';
 import TiltCard from '../components/TiltCard';
 import Reveal from '../components/Reveal';
 import ServiceIcon from '../components/ServiceIcon';
+import Pagination from '../components/Pagination';
+import WavingBuddy from '../components/WavingBuddy';
 
 const categories = [
   'All',
@@ -34,6 +37,8 @@ function Services() {
   );
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [perPage, setPerPage] = useState(12);
 
   useEffect(() => {
     const fetchServices = async () => {
@@ -49,6 +54,14 @@ function Services() {
 
     fetchServices();
   }, []);
+
+  // Keep service prices and visibility updated live
+  useAutoRefresh(async () => {
+    const res = await api.get('/services');
+    if (res.data?.services) {
+      setServices(res.data.services);
+    }
+  }, 10000);
 
   useEffect(() => {
     if (searchParams.get('payment') === 'cancelled') {
@@ -83,16 +96,33 @@ function Services() {
     return matchesCategory && matchesSearch;
   });
 
+  const safePage = Math.min(currentPage, Math.max(1, Math.ceil(filteredServices.length / perPage)));
+  const paginatedServices = filteredServices.slice(
+    (safePage - 1) * perPage,
+    safePage * perPage
+  );
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '28px' }}>
       {/* Header + Search + Category Filter */}
       <Reveal>
-        <section className="clay-card">
-          <h1 style={{ fontSize: '28px', fontWeight: '800', marginBottom: '6px' }}>
-            Explore HomeCare Services
+        <section className="clay-card services-hero-card">
+          <h1
+            style={{
+              fontSize: '28px',
+              fontWeight: '800',
+              marginBottom: '6px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '10px',
+              flexWrap: 'wrap',
+            }}
+          >
+            <span>Explore HomeMaintenance Services</span>
+            <WavingBuddy inline size={68} tool="hammer" />
           </h1>
           <p style={{ color: '#475569', marginBottom: '20px', fontSize: '15px' }}>
-            Pick a service below, choose a verified worker on the booking page, and pay safely into HomeCare Escrow.
+            Pick a service below, choose a verified worker on the booking page, and pay safely into HomeMaintenance Escrow.
           </p>
 
           <div style={{ marginBottom: '16px' }}>
@@ -101,7 +131,10 @@ function Services() {
               className="clay-input"
               placeholder="Search by service or area (e.g., Carpentry, Cooking, Downtown)..."
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setCurrentPage(1);
+              }}
             />
           </div>
 
@@ -110,7 +143,10 @@ function Services() {
               <button
                 key={category}
                 type="button"
-                onClick={() => setSelectedCategory(category)}
+                onClick={() => {
+                  setSelectedCategory(category);
+                  setCurrentPage(1);
+                }}
                 className={`clay-btn ${
                   selectedCategory === category ? 'clay-btn-primary' : 'clay-btn-secondary'
                 }`}
@@ -145,8 +181,9 @@ function Services() {
           No services match &ldquo;{searchQuery}&rdquo;. Try another keyword or category.
         </div>
       ) : (
-        <div className="cards-grid">
-          {filteredServices.map((service, index) => {
+        <>
+          <div className="cards-grid">
+            {paginatedServices.map((service, index) => {
             const colorClass = service.color_class || 'clay-blue';
 
             return (
@@ -243,7 +280,25 @@ function Services() {
               </Reveal>
             );
           })}
-        </div>
+          </div>
+
+          <div className="clay-card" style={{ padding: '14px 20px' }}>
+            <Pagination
+              currentPage={safePage}
+              totalItems={filteredServices.length}
+              perPage={perPage}
+              perPageOptions={[6, 9, 12, 18]}
+              onPageChange={(page) => {
+                setCurrentPage(page);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onPerPageChange={(nextPerPage) => {
+                setPerPage(nextPerPage);
+                setCurrentPage(1);
+              }}
+            />
+          </div>
+        </>
       )}
     </div>
   );

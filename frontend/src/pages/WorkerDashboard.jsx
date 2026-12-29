@@ -1,15 +1,38 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { FiClipboard, FiDollarSign, FiHome, FiRefreshCw, FiStar, FiUser } from 'react-icons/fi';
+import { Link, useSearchParams } from 'react-router-dom';
+import {
+  FiAlertCircle,
+  FiCheckCircle,
+  FiClipboard,
+  FiCreditCard,
+  FiDollarSign,
+  FiExternalLink,
+  FiHome,
+  FiMapPin,
+  FiRefreshCw,
+  FiStar,
+  FiUser,
+} from 'react-icons/fi';
 import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
+import useAutoRefresh from '../hooks/useAutoRefresh';
 import ServiceIcon from '../components/ServiceIcon';
+import OtpPasswordCard from '../components/OtpPasswordCard';
+import LocationMapPicker from '../components/LocationMapPicker';
 
 const Req = () => <span className="req-star">*</span>;
 
 function WorkerDashboard() {
   const { user, updateUser } = useAuth();
-  const [activeTab, setActiveTab] = useState('overview');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const stripeReturnParam = searchParams.get('stripe_connect');
+  const rawTab = stripeReturnParam ? 'earnings' : searchParams.get('tab');
+  const activeTab = ['overview', 'profile', 'jobs', 'earnings'].includes(rawTab)
+    ? rawTab
+    : 'overview';
+  const setActiveTab = (tab) => {
+    setSearchParams({ tab }, { replace: true });
+  };
   const [refreshing, setRefreshing] = useState(false);
 
   // Only photo, phone, address, and bio fields are editable
@@ -43,9 +66,17 @@ function WorkerDashboard() {
   const [withdrawing, setWithdrawing] = useState(false);
   const [withdrawMsg, setWithdrawMsg] = useState('');
   const [withdrawError, setWithdrawError] = useState('');
+  const [stripeStatus, setStripeStatus] = useState({
+    connected: Boolean(user?.stripe_onboarded),
+    stripe_account_id: user?.stripe_account_id || null,
+  });
+  const [connectingStripe, setConnectingStripe] = useState(false);
   const [jobMsg, setJobMsg] = useState('');
   const [jobError, setJobError] = useState('');
+  const [jobsLoading, setJobsLoading] = useState(true);
   const [busyJobId, setBusyJobId] = useState(null);
+  const [mapPreviewJob, setMapPreviewJob] = useState(null);
+  const [jobFilter, setJobFilter] = useState('active');
 
   const syncFormFromWorker = (w) => {
     if (!w) return;
@@ -58,9 +89,38 @@ function WorkerDashboard() {
     });
   };
 
-  // Fetch latest status and worker jobs when dashboard opens
+  // Fetch fast local worker data first; only check external Stripe API asynchronously when needed
   useEffect(() => {
     let active = true;
+
+    const syncStripeAsync = async () => {
+      try {
+        const stripeRes = await api.get('/worker/stripe/status');
+        if (!active || !stripeRes.data) return;
+        setStripeStatus({
+          connected: Boolean(stripeRes.data.connected),
+          stripe_account_id: stripeRes.data.stripe_account_id || null,
+        });
+        if (stripeRes.data.user) {
+          updateUser(stripeRes.data.user);
+        }
+        if (stripeReturnParam === 'return') {
+          if (stripeRes.data.connected) {
+            setWithdrawMsg('Stripe payout account connected! You can now withdraw via Stripe.');
+            setWithdrawForm((prev) => ({ ...prev, method: 'stripe' }));
+          } else {
+            setWithdrawError('Stripe onboarding is not finished yet. Click Connect Stripe Account to continue.');
+          }
+          setSearchParams({ tab: 'earnings' }, { replace: true });
+        } else if (stripeReturnParam === 'refresh') {
+          setWithdrawError('Stripe setup link expired. Please click Connect Stripe Account again.');
+          setSearchParams({ tab: 'earnings' }, { replace: true });
+        }
+      } catch {
+        // Ignore transient Stripe status error
+      }
+    };
+
     const syncWorkerStatus = async () => {
       try {
         const [userRes, jobsRes, withdrawRes] = await Promise.all([
@@ -71,6 +131,10 @@ function WorkerDashboard() {
         if (active && userRes.data) {
           updateUser(userRes.data);
           syncFormFromWorker(userRes.data);
+          setStripeStatus({
+            connected: Boolean(userRes.data.stripe_onboarded),
+            stripe_account_id: userRes.data.stripe_account_id || null,
+          });
         }
         if (active && jobsRes.data) {
           setBookings(jobsRes.data.bookings || []);
@@ -80,8 +144,18 @@ function WorkerDashboard() {
         if (active && withdrawRes.data) {
           setWithdrawals(withdrawRes.data.withdrawals || []);
         }
+
+        const latestUser = userRes.data;
+        if (
+          active &&
+          (stripeReturnParam || (latestUser?.stripe_account_id && !latestUser?.stripe_onboarded))
+        ) {
+          syncStripeAsync();
+        }
       } catch {
         // Keep cached user if offline
+      } finally {
+        if (active) setJobsLoading(false);
       }
     };
 
@@ -89,7 +163,15 @@ function WorkerDashboard() {
     return () => {
       active = false;
     };
-  }, [updateUser]);
+  }, [updateUser, stripeReturnParam, setSearchParams]);
+
+  // Keep Navbar pending new-jobs badge in sync immediately on booking updates
+  useEffect(() => {
+    if (user?.role === 'worker') {
+      const pendingCount = bookings.filter((b) => b.status === 'pending_worker').length;
+      window.dispatchEvent(new CustomEvent('homecare:worker-pending-count', { detail: pendingCount }));
+    }
+  }, [bookings, user?.role]);
 
   const handleManualRefresh = async () => {
     setRefreshing(true);
@@ -102,6 +184,10 @@ function WorkerDashboard() {
       if (userRes.data) {
         updateUser(userRes.data);
         syncFormFromWorker(userRes.data);
+        setStripeStatus({
+          connected: Boolean(userRes.data.stripe_onboarded),
+          stripe_account_id: userRes.data.stripe_account_id || null,
+        });
       }
       if (jobsRes.data) {
         setBookings(jobsRes.data.bookings || []);
@@ -111,8 +197,62 @@ function WorkerDashboard() {
       if (withdrawRes.data) {
         setWithdrawals(withdrawRes.data.withdrawals || []);
       }
+      if (userRes.data?.stripe_account_id && !userRes.data?.stripe_onboarded) {
+        const stripeRes = await api.get('/worker/stripe/status');
+        if (stripeRes.data) {
+          setStripeStatus({
+            connected: Boolean(stripeRes.data.connected),
+            stripe_account_id: stripeRes.data.stripe_account_id || null,
+          });
+          if (stripeRes.data.user) {
+            updateUser(stripeRes.data.user);
+          }
+        }
+      }
     } finally {
       setRefreshing(false);
+    }
+  };
+
+  // Silently poll local worker jobs, wallet, withdrawals & approval status every 4s (never hits external Stripe API)
+  useAutoRefresh(async () => {
+    const [userRes, jobsRes, withdrawRes] = await Promise.all([
+      api.get('/user'),
+      api.get('/worker/bookings'),
+      api.get('/worker/withdrawals'),
+    ]);
+    if (userRes.data) {
+      updateUser(userRes.data);
+      setStripeStatus({
+        connected: Boolean(userRes.data.stripe_onboarded),
+        stripe_account_id: userRes.data.stripe_account_id || null,
+      });
+    }
+    if (jobsRes.data) {
+      setBookings(jobsRes.data.bookings || []);
+      setWalletBalance(Number(jobsRes.data.wallet_balance || 0));
+      if (jobsRes.data.rating_summary) setRatingSummary(jobsRes.data.rating_summary);
+    }
+    if (withdrawRes.data) {
+      setWithdrawals(withdrawRes.data.withdrawals || []);
+    }
+  }, 4000);
+
+  const handleConnectStripe = async () => {
+    setConnectingStripe(true);
+    setWithdrawMsg('');
+    setWithdrawError('');
+    try {
+      const res = await api.post('/worker/stripe/connect');
+      if (res.data?.url) {
+        window.location.href = res.data.url;
+      } else {
+        setWithdrawError('Could not generate Stripe onboarding link.');
+        setConnectingStripe(false);
+      }
+    } catch (err) {
+      setWithdrawError(err.response?.data?.message || 'Could not start Stripe Connect onboarding.');
+      setConnectingStripe(false);
     }
   };
 
@@ -144,30 +284,47 @@ function WorkerDashboard() {
   };
 
   const handleRespondJob = async (bookingId, action) => {
+    const prevBookings = bookings;
+    const optimisticStatus = action === 'accept' ? 'in_progress' : 'rejected';
+
     setBusyJobId(bookingId);
     setJobMsg('');
     setJobError('');
+    // Optimistic UI: update status immediately and rollback on error
+    setBookings((prev) =>
+      prev.map((b) => (b.id === bookingId ? { ...b, status: optimisticStatus } : b))
+    );
+
     try {
       const res = await api.post(`/worker/bookings/${bookingId}/respond`, { action });
       setBookings((prev) => prev.map((b) => (b.id === bookingId ? res.data.booking : b)));
       setJobMsg(res.data.message);
     } catch (err) {
-      setJobError(err.response?.data?.message || 'Could not update job.');
+      setBookings(prevBookings);
+      setJobError(err.response?.data?.message || err.message || 'Could not update job.');
     } finally {
       setBusyJobId(null);
     }
   };
 
   const handleMarkDone = async (bookingId) => {
+    const prevBookings = bookings;
+
     setBusyJobId(bookingId);
     setJobMsg('');
     setJobError('');
+    // Optimistic UI: show worker_completed immediately and rollback on error
+    setBookings((prev) =>
+      prev.map((b) => (b.id === bookingId ? { ...b, status: 'worker_completed' } : b))
+    );
+
     try {
       const res = await api.post(`/worker/bookings/${bookingId}/mark-done`);
       setBookings((prev) => prev.map((b) => (b.id === bookingId ? res.data.booking : b)));
       setJobMsg(res.data.message);
     } catch (err) {
-      setJobError(err.response?.data?.message || 'Could not mark job done.');
+      setBookings(prevBookings);
+      setJobError(err.response?.data?.message || err.message || 'Could not mark job done.');
     } finally {
       setBusyJobId(null);
     }
@@ -226,6 +383,14 @@ function WorkerDashboard() {
 
   const status = user?.status || 'pending';
   const profile = user?.worker_profile || user;
+
+  // Exclude completed, rejected, cancelled, and refunded jobs from active job badge count
+  const CLOSED_JOB_STATUSES = ['completed', 'rejected', 'cancelled', 'refunded'];
+  const activeJobs = bookings.filter((b) => !CLOSED_JOB_STATUSES.includes(b.status));
+  const pendingJobs = bookings.filter((b) => b.status === 'pending_worker');
+  const closedJobs = bookings.filter((b) => CLOSED_JOB_STATUSES.includes(b.status));
+  const visibleJobs =
+    jobFilter === 'active' ? activeJobs : jobFilter === 'closed' ? closedJobs : bookings;
 
   const badgeClass =
     status === 'active'
@@ -288,7 +453,16 @@ function WorkerDashboard() {
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
             <FiClipboard size={16} aria-hidden="true" /> My Jobs
           </span>
-          <span className="sidebar-count">{bookings.length}</span>
+          <span
+            className="sidebar-count"
+            style={
+              activeJobs.length > 0
+                ? { background: '#ef4444', color: '#ffffff', fontWeight: '800' }
+                : undefined
+            }
+          >
+            {activeJobs.length}
+          </span>
         </button>
 
         <button
@@ -403,7 +577,7 @@ function WorkerDashboard() {
             }}
           >
             <span>
-              ✕ Your profile was rejected by Admin. Please contact HomeCare Support for assistance.
+              ✕ Your profile was rejected by Admin. Please contact HomeMaintenance Support for assistance.
             </span>
             <Link
               to="/contact-us"
@@ -412,6 +586,71 @@ function WorkerDashboard() {
             >
               Contact Support
             </Link>
+          </div>
+        )}
+
+        {/* Persistent Red Popup Banner when new paid booking requests await acceptance */}
+        {pendingJobs.length > 0 && (
+          <div
+            role="alert"
+            style={{
+              background: '#fef2f2',
+              border: '2px solid #ef4444',
+              borderRadius: '18px',
+              padding: '14px 18px',
+              boxShadow: '0 10px 24px rgba(239, 68, 68, 0.16)',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '12px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <div
+                style={{
+                  background: '#ef4444',
+                  color: '#ffffff',
+                  borderRadius: '12px',
+                  width: '36px',
+                  height: '36px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                }}
+              >
+                <FiAlertCircle size={20} aria-hidden="true" />
+              </div>
+              <div>
+                <div style={{ fontSize: '15px', fontWeight: '800', color: '#991b1b' }}>
+                  {pendingJobs.length} New Paid Job Request{pendingJobs.length > 1 ? 's' : ''} Waiting!
+                </div>
+                <div style={{ fontSize: '13px', color: '#b91c1c', marginTop: '2px' }}>
+                  Accept or reject incoming requests in My Jobs to respond to the customer.
+                </div>
+              </div>
+            </div>
+
+            {activeTab !== 'jobs' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('jobs');
+                  setJobFilter('active');
+                }}
+                className="clay-btn"
+                style={{
+                  background: '#dc2626',
+                  color: '#ffffff',
+                  padding: '9px 16px',
+                  fontSize: '13px',
+                  fontWeight: '700',
+                }}
+              >
+                View New Job{pendingJobs.length > 1 ? 's' : ''} →
+              </button>
+            )}
           </div>
         )}
 
@@ -427,17 +666,17 @@ function WorkerDashboard() {
                 <span><strong>ID Type:</strong> {profile?.id_type || 'Submitted'}</span>
                 <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginTop: '6px' }}>
                   {profile?.id_proof_url && (
-                    <a href={profile.id_proof_url} target="_blank" rel="noreferrer" style={{ color: '#4f46e5', fontWeight: '600' }}>
+                    <a href={profile.id_proof_url} target="_blank" rel="noreferrer" style={{ color: '#059669', fontWeight: '600' }}>
                       ID Front ↗
                     </a>
                   )}
                   {profile?.id_proof_back_url && (
-                    <a href={profile.id_proof_back_url} target="_blank" rel="noreferrer" style={{ color: '#4f46e5', fontWeight: '600' }}>
+                    <a href={profile.id_proof_back_url} target="_blank" rel="noreferrer" style={{ color: '#059669', fontWeight: '600' }}>
                       ID Back ↗
                     </a>
                   )}
                   {profile?.certificate_url && (
-                    <a href={profile.certificate_url} target="_blank" rel="noreferrer" style={{ color: '#4f46e5', fontWeight: '600' }}>
+                    <a href={profile.certificate_url} target="_blank" rel="noreferrer" style={{ color: '#059669', fontWeight: '600' }}>
                       Certificate ↗
                     </a>
                   )}
@@ -474,7 +713,7 @@ function WorkerDashboard() {
                 ₹{walletBalance.toFixed(2)}
               </p>
               <p style={{ fontSize: '13px', color: '#64748b' }}>
-                Completed jobs: {bookings.filter((b) => b.status === 'completed').length}
+                My Work Completed: {bookings.filter((b) => b.status === 'completed').length}
               </p>
             </div>
           </div>
@@ -482,6 +721,7 @@ function WorkerDashboard() {
 
         {/* TAB 2: EDIT PROFILE & PHOTO */}
         {activeTab === 'profile' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
           <div className="clay-card">
             <h2 style={{ fontSize: '20px', fontWeight: '800', marginBottom: '4px' }}>
               Edit Your Profile
@@ -636,14 +876,61 @@ function WorkerDashboard() {
               </button>
             </form>
           </div>
+
+            <OtpPasswordCard
+              title="Change Password (Email OTP)"
+              email={user?.email}
+              sendEndpoint="/worker/profile/send-password-otp"
+              updateEndpoint="/worker/profile/update-password"
+              cardClass="clay-card"
+            />
+          </div>
         )}
 
         {/* TAB 3: MY JOBS */}
         {activeTab === 'jobs' && (
           <div className="panel-card">
-            <h2 style={{ fontSize: '20px', fontWeight: '700', marginBottom: '12px' }}>
-              My Jobs ({bookings.length})
-            </h2>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: '10px',
+                marginBottom: '14px',
+              }}
+            >
+              <h2 style={{ fontSize: '20px', fontWeight: '700', margin: 0 }}>
+                My Jobs ({visibleJobs.length})
+              </h2>
+
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={() => setJobFilter('active')}
+                  className={`clay-btn ${jobFilter === 'active' ? 'clay-btn-primary' : 'clay-btn-secondary'}`}
+                  style={{ padding: '6px 12px', fontSize: '12.5px', fontWeight: '700' }}
+                >
+                  Active ({activeJobs.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setJobFilter('closed')}
+                  className={`clay-btn ${jobFilter === 'closed' ? 'clay-btn-primary' : 'clay-btn-secondary'}`}
+                  style={{ padding: '6px 12px', fontSize: '12.5px', fontWeight: '700' }}
+                >
+                  Done / Refunded ({closedJobs.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setJobFilter('all')}
+                  className={`clay-btn ${jobFilter === 'all' ? 'clay-btn-primary' : 'clay-btn-secondary'}`}
+                  style={{ padding: '6px 12px', fontSize: '12.5px', fontWeight: '700' }}
+                >
+                  All ({bookings.length})
+                </button>
+              </div>
+            </div>
 
             {jobMsg && (
               <p className="clay-mint" style={{ padding: '10px 14px', borderRadius: '12px', fontSize: '14px', fontWeight: '600', marginBottom: '14px' }}>
@@ -656,15 +943,21 @@ function WorkerDashboard() {
               </p>
             )}
 
-            {bookings.length === 0 ? (
+            {jobsLoading && bookings.length === 0 ? (
+              <p style={{ fontSize: '14px', color: '#64748b' }}>Loading jobs...</p>
+            ) : visibleJobs.length === 0 ? (
               <p style={{ fontSize: '14px', color: '#475569' }}>
-                {status === 'active'
-                  ? 'No booking requests yet. When a customer selects you for a service, it will appear here.'
-                  : 'You can receive job requests once Admin approves your account.'}
+                {bookings.length === 0
+                  ? status === 'active'
+                    ? 'No booking requests yet. When a customer selects you for a service, it will appear here.'
+                    : 'You can receive job requests once Admin approves your account.'
+                  : jobFilter === 'active'
+                  ? 'No active jobs right now. Check Done / Refunded or All to view past bookings.'
+                  : 'No jobs in this filter yet.'}
               </p>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                {bookings.map((b) => (
+                {visibleJobs.map((b) => (
                   <div
                     key={b.id}
                     style={{
@@ -685,7 +978,7 @@ function WorkerDashboard() {
                           <ServiceIcon category={b.service?.category} size={17} /> {b.service?.title}
                         </strong>
                         {b.status === 'pending_worker' && <span className="badge-pill clay-amber">New Paid Request (Escrow)</span>}
-                        {b.status === 'in_progress' && <span className="badge-pill clay-purple">Currently Running (Paid)</span>}
+                        {b.status === 'in_progress' && <span className="badge-pill clay-teal">Currently Running (Paid)</span>}
                         {b.status === 'worker_completed' && <span className="badge-pill clay-amber">Waiting Customer Confirmation</span>}
                         {b.status === 'completed' && <span className="badge-pill clay-mint">Completed &amp; Credited</span>}
                         {b.status === 'rejected' && <span className="badge-pill clay-red">Declined (Refunded)</span>}
@@ -706,6 +999,33 @@ function WorkerDashboard() {
                           {[b.address, b.landmark, b.city, b.state].filter(Boolean).join(', ')}
                           {b.pincode ? ` - ${b.pincode}` : ''}
                         </span>
+                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '4px', marginBottom: '2px' }}>
+                          {b.latitude != null && b.longitude != null && (
+                            <button
+                              type="button"
+                              onClick={() => setMapPreviewJob(b)}
+                              className="clay-btn clay-teal"
+                              style={{ padding: '4px 10px', fontSize: '12px', fontWeight: '700', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                            >
+                              <FiMapPin size={12} aria-hidden="true" /> View Pinned Location
+                            </button>
+                          )}
+                          <a
+                            href={
+                              b.latitude != null && b.longitude != null
+                                ? `https://www.google.com/maps/search/?api=1&query=${b.latitude},${b.longitude}`
+                                : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                                    [b.address, b.city, b.state, b.pincode].filter(Boolean).join(', ')
+                                  )}`
+                            }
+                            target="_blank"
+                            rel="noreferrer"
+                            className="clay-btn clay-btn-secondary"
+                            style={{ padding: '4px 10px', fontSize: '12px', fontWeight: '700', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                          >
+                            <FiExternalLink size={12} aria-hidden="true" /> Directions in Google Maps
+                          </a>
+                        </div>
                         {b.notes && <span><strong>Note:</strong> {b.notes}</span>}
                         <span>
                           <strong>Total Price:</strong> ₹{b.total_amount} • <strong style={{ color: '#059669' }}>Your 80% Share: ₹{b.worker_earning}</strong>
@@ -778,7 +1098,7 @@ function WorkerDashboard() {
               </div>
               <div className="panel-card">
                 <p style={{ fontSize: '13px', color: '#64748b' }}>Total Withdrawn (Paid)</p>
-                <h2 style={{ fontSize: '28px', color: '#4f46e5', marginTop: '4px' }}>
+                <h2 style={{ fontSize: '28px', color: '#059669', marginTop: '4px' }}>
                   ₹
                   {withdrawals
                     .filter((w) => w.status === 'paid')
@@ -788,13 +1108,57 @@ function WorkerDashboard() {
               </div>
             </div>
 
+            {/* Stripe Connect Payout Account */}
+            <div className="clay-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '14px' }}>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '4px' }}>
+                  <h2 style={{ fontSize: '18px', fontWeight: '800', display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                    <FiCreditCard size={18} aria-hidden="true" />
+                    Stripe Payout Account
+                  </h2>
+                  <span className={`badge-pill ${stripeStatus.connected ? 'clay-mint' : 'clay-amber'}`}>
+                    {stripeStatus.connected ? (
+                      <>
+                        <FiCheckCircle size={12} style={{ marginRight: '4px', verticalAlign: 'middle' }} aria-hidden="true" />
+                        Connected ({stripeStatus.stripe_account_id})
+                      </>
+                    ) : stripeStatus.stripe_account_id ? (
+                      'Setup Incomplete'
+                    ) : (
+                      'Not Connected'
+                    )}
+                  </span>
+                </div>
+                <p style={{ fontSize: '13px', color: '#64748b' }}>
+                  Link a Stripe Express test payout account so Admin can send your earnings directly from Stripe.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleConnectStripe}
+                disabled={connectingStripe}
+                className={`clay-btn ${stripeStatus.connected ? 'clay-btn-secondary' : 'clay-btn-primary'}`}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+              >
+                <FiExternalLink size={14} aria-hidden="true" />
+                {connectingStripe
+                  ? 'Opening Stripe...'
+                  : stripeStatus.connected
+                  ? 'Manage Stripe Account'
+                  : stripeStatus.stripe_account_id
+                  ? 'Continue Stripe Setup'
+                  : 'Connect Stripe Account'}
+              </button>
+            </div>
+
             {/* Withdraw Money Form */}
             <div className="clay-card">
               <h2 style={{ fontSize: '20px', fontWeight: '800', marginBottom: '4px' }}>
-                Withdraw Money to UPI / Bank
+                Withdraw Money (Stripe / UPI / Bank)
               </h2>
               <p style={{ fontSize: '14px', color: '#64748b', marginBottom: '16px' }}>
-                Request a payout from your available 80% wallet balance. Admin reviews and sends payment to your UPI or Bank Account.
+                Request a payout from your available 80% wallet balance. Admin reviews and sends payment to your Stripe, UPI, or Bank Account.
               </p>
 
               {withdrawMsg && (
@@ -847,13 +1211,23 @@ function WorkerDashboard() {
                         value={withdrawForm.method}
                         onChange={(e) => setWithdrawForm({ ...withdrawForm, method: e.target.value })}
                       >
+                        <option value="stripe">Stripe Connected Account (Direct Transfer)</option>
                         <option value="upi">UPI ID (PhonePe / GPay / Paytm)</option>
                         <option value="bank">Bank Account Transfer</option>
                       </select>
                     </div>
                   </div>
 
-                  {withdrawForm.method === 'upi' ? (
+                  {withdrawForm.method === 'stripe' ? (
+                    <div
+                      className={stripeStatus.connected ? 'clay-mint' : 'clay-amber'}
+                      style={{ padding: '12px 14px', borderRadius: '12px', fontSize: '13px', fontWeight: '600', marginBottom: '14px' }}
+                    >
+                      {stripeStatus.connected
+                        ? `✓ Payout will be transferred to your connected Stripe account (${stripeStatus.stripe_account_id}).`
+                        : 'Please click "Connect Stripe Account" above and complete Stripe onboarding before requesting a Stripe withdrawal.'}
+                    </div>
+                  ) : withdrawForm.method === 'upi' ? (
                     <div style={{ marginBottom: '14px' }}>
                       <label style={labelStyle}>Your UPI ID <Req /></label>
                       <input
@@ -906,7 +1280,7 @@ function WorkerDashboard() {
 
                   <button
                     type="submit"
-                    disabled={withdrawing}
+                    disabled={withdrawing || (withdrawForm.method === 'stripe' && !stripeStatus.connected)}
                     className="clay-btn clay-btn-primary"
                     style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
                   >
@@ -946,7 +1320,9 @@ function WorkerDashboard() {
                           <td>#{w.id}</td>
                           <td style={{ fontWeight: '700' }}>₹{w.amount}</td>
                           <td>
-                            {w.method === 'upi'
+                            {w.method === 'stripe'
+                              ? `Stripe Express (${stripeStatus.stripe_account_id || 'Connected Account'})`
+                              : w.method === 'upi'
                               ? `UPI: ${w.upi_id}`
                               : `Bank: ${w.account_holder_name} (${w.account_number}, ${w.ifsc_code})`}
                           </td>
@@ -968,7 +1344,9 @@ function WorkerDashboard() {
                             </span>
                           </td>
                           <td style={{ fontSize: '13px', color: '#475569' }}>
-                            {w.transaction_ref ? `UTR: ${w.transaction_ref}` : w.admin_note || '—'}
+                            {w.transaction_ref
+                              ? `${w.transaction_ref.startsWith('tr_') ? 'Stripe' : 'UTR'}: ${w.transaction_ref}`
+                              : w.admin_note || '—'}
                           </td>
                           <td style={{ whiteSpace: 'nowrap', color: '#64748b' }}>
                             {w.created_at ? new Date(w.created_at).toLocaleDateString() : '—'}
@@ -983,7 +1361,7 @@ function WorkerDashboard() {
 
             <div className="panel-card">
               <h2 style={{ fontSize: '20px', fontWeight: '700', marginBottom: '12px' }}>
-                Job Earnings History (80% Worker / 20% HomeCare)
+                Job Earnings History (80% Worker / 20% HomeMaintenance)
               </h2>
 
               {bookings.filter((b) => b.payment_status === 'paid').length === 0 ? (
@@ -998,7 +1376,7 @@ function WorkerDashboard() {
                         <th>Job #</th>
                         <th>Service</th>
                         <th>Total Paid</th>
-                        <th>HomeCare Fee (20%)</th>
+                        <th>HomeMaintenance Fee (20%)</th>
                         <th>Your Share (80%)</th>
                         <th>Payout Status</th>
                       </tr>
@@ -1028,6 +1406,41 @@ function WorkerDashboard() {
           </div>
         )}
       </div>
+
+      {/* Customer Map Pin Preview Modal */}
+      {mapPreviewJob && (
+        <div className="modal-backdrop">
+          <div className="clay-card" style={{ width: '100%', maxWidth: '560px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', gap: '10px' }}>
+              <h2 style={{ fontSize: '18px', fontWeight: '800' }}>
+                Customer Visit Location (#{mapPreviewJob.id})
+              </h2>
+              <button
+                type="button"
+                onClick={() => setMapPreviewJob(null)}
+                className="clay-btn clay-btn-secondary"
+                style={{ padding: '6px 12px', fontSize: '13px' }}
+              >
+                Close
+              </button>
+            </div>
+            <p style={{ fontSize: '13px', color: '#475569', marginBottom: '12px' }}>
+              <strong>{mapPreviewJob.customer?.name}</strong> •{' '}
+              {[mapPreviewJob.address, mapPreviewJob.landmark, mapPreviewJob.city, mapPreviewJob.state]
+                .filter(Boolean)
+                .join(', ')}
+              {mapPreviewJob.pincode ? ` - ${mapPreviewJob.pincode}` : ''}
+            </p>
+            <LocationMapPicker
+              latitude={mapPreviewJob.latitude}
+              longitude={mapPreviewJob.longitude}
+              readOnly
+              height="280px"
+              popupText={mapPreviewJob.address || 'Customer Location'}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -20,12 +20,15 @@ function Login() {
     setLoading(true);
 
     try {
-      const response = await api.post('/login', { email, password });
+      const response = await api.post('/login', {
+        email,
+        password,
+      });
       const { user, token } = response.data;
       saveAuth(user, token);
       navigate(`/${user.role}/dashboard`);
     } catch (err) {
-      setError(err.response?.data?.message || 'Login failed. Please check your details.');
+      setError(err.response?.data?.message || err.message || 'Login failed. Please check your details.');
     } finally {
       setLoading(false);
     }
@@ -35,7 +38,7 @@ function Login() {
     <div className="clay-card" style={{ maxWidth: '430px', margin: '30px auto' }}>
       <div style={{ textAlign: 'center', marginBottom: '22px' }}>
         <span
-          className="clay-purple"
+          className="clay-mint"
           style={{
             display: 'inline-flex',
             width: '52px',
@@ -50,7 +53,7 @@ function Login() {
         </span>
         <h2 style={{ fontSize: '24px', fontWeight: '800' }}>Welcome Back</h2>
         <p style={{ fontSize: '14px', color: '#64748b', marginTop: '4px' }}>
-          Login to your HomeCare account
+          Login to your HomeMaintenance account
         </p>
       </div>
 
@@ -88,7 +91,7 @@ function Login() {
             <label style={{ fontWeight: '600', fontSize: '14px' }}>
               Password
             </label>
-            <Link to="/forgot-password" style={{ fontSize: '13px', fontWeight: '600', color: '#4f46e5' }}>
+            <Link to="/forgot-password" style={{ fontSize: '13px', fontWeight: '600', color: '#059669' }}>
               Forgot password?
             </Link>
           </div>
@@ -123,7 +126,7 @@ function Login() {
 
       <p style={{ marginTop: '18px', textAlign: 'center', fontSize: '14px', color: '#64748b' }}>
         Don&apos;t have an account?{' '}
-        <Link to="/signup" style={{ color: '#4f46e5', fontWeight: '700' }}>
+        <Link to="/signup" style={{ color: '#059669', fontWeight: '700' }}>
           Create Account
         </Link>
       </p>

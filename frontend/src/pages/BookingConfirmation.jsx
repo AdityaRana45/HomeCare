@@ -3,8 +3,10 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { FiCheckCircle, FiClipboard, FiFileText } from 'react-icons/fi';
 import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
+import useAutoRefresh from '../hooks/useAutoRefresh';
 import { downloadBookingPdf } from '../utils/bookingPdf';
 import ServiceIcon from '../components/ServiceIcon';
+import LocationMapPicker from '../components/LocationMapPicker';
 
 function BookingConfirmation() {
   const { id } = useParams();
@@ -49,6 +51,17 @@ function BookingConfirmation() {
     };
   }, [id, sessionId]);
 
+  // Keep receipt status live while job is active
+  useAutoRefresh(
+    async () => {
+      if (!booking?.id) return;
+      const res = await api.get(`/customer/bookings/${booking.id}`);
+      if (res.data?.booking) setBooking(res.data.booking);
+    },
+    4000,
+    Boolean(booking?.id && !['completed', 'rejected', 'cancelled', 'refunded'].includes(booking?.status))
+  );
+
   if (loading) {
     return (
       <div className="clay-card" style={{ maxWidth: '680px', margin: '0 auto', textAlign: 'center', color: '#64748b' }}>
@@ -85,7 +98,7 @@ function BookingConfirmation() {
           Booking Confirmed! (#{booking.id})
         </h1>
         <p style={{ fontSize: '15px', fontWeight: '600' }}>
-          Payment of ₹{booking.total_amount} is safely held in HomeCare Escrow.
+          Payment of ₹{booking.total_amount} is safely held in HomeMaintenance Escrow.
         </p>
       </div>
 
@@ -148,6 +161,18 @@ function BookingConfirmation() {
             </span>
           )}
         </div>
+
+        {booking.latitude != null && booking.longitude != null && (
+          <div style={{ marginBottom: '20px' }}>
+            <LocationMapPicker
+              latitude={booking.latitude}
+              longitude={booking.longitude}
+              readOnly
+              height="210px"
+              popupText={booking.address || 'Service Location'}
+            />
+          </div>
+        )}
 
         {/* Actions */}
         <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', justifyContent: 'space-between' }}>

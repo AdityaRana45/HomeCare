@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import api from '../api/axios';
 
 const AuthContext = createContext(null);
@@ -19,9 +19,38 @@ export function AuthProvider({ children }) {
   };
 
   const updateUser = useCallback((userData) => {
-    localStorage.setItem('homecare_user', JSON.stringify(userData));
-    setUser(userData);
+    const serialized = JSON.stringify(userData);
+    setUser((prev) => {
+      if (JSON.stringify(prev) === serialized) {
+        return prev;
+      }
+      localStorage.setItem('homecare_user', serialized);
+      return userData;
+    });
   }, []);
+
+  useEffect(() => {
+    if (!token) return undefined;
+    let active = true;
+    api
+      .get('/user')
+      .then((res) => {
+        if (active && res.data) {
+          updateUser(res.data);
+        }
+      })
+      .catch((err) => {
+        if (active && err.response?.status === 401) {
+          localStorage.removeItem('homecare_user');
+          localStorage.removeItem('homecare_token');
+          setUser(null);
+          setToken(null);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [token, updateUser]);
 
   const logout = async () => {
     try {

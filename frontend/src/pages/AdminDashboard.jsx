@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import {
+  FiAlertCircle,
+  FiArrowRight,
   FiCalendar,
   FiClock,
   FiCreditCard,
@@ -10,13 +12,16 @@ import {
   FiMail,
   FiStar,
   FiTool,
+  FiUser,
   FiUsers,
 } from 'react-icons/fi';
 import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
+import useAutoRefresh from '../hooks/useAutoRefresh';
 import Pagination from '../components/Pagination';
 import StatIcon from '../components/StatIcon';
 import ServiceIcon from '../components/ServiceIcon';
+import OtpPasswordCard from '../components/OtpPasswordCard';
 
 const SERVICE_CATEGORIES = [
   'Plumbing',
@@ -42,7 +47,7 @@ const EMPTY_SERVICE_FORM = {
 };
 
 function AdminDashboard() {
-  const { user } = useAuth();
+  const { user, updateUser } = useAuth();
   const location = useLocation();
 
   // Active left sidebar tab: 'home', 'users', 'workers', 'services', 'bookings', or 'contacts'
@@ -73,7 +78,6 @@ function AdminDashboard() {
   const [message, setMessage] = useState('');
 
   // Filters & search
-  const [roleFilter, setRoleFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [workerStatusFilter, setWorkerStatusFilter] = useState('all');
   const [workerSearch, setWorkerSearch] = useState('');
@@ -103,10 +107,18 @@ function AdminDashboard() {
   const [serviceMsg, setServiceMsg] = useState('');
   const [bookingMsg, setBookingMsg] = useState('');
   const [forcingBookingId, setForcingBookingId] = useState(null);
+  const [refundModal, setRefundModal] = useState(null);
   const [withdrawalMsg, setWithdrawalMsg] = useState('');
   const [processModal, setProcessModal] = useState(null);
-  const [processForm, setProcessForm] = useState({ transaction_ref: '', admin_note: '' });
+  const [processForm, setProcessForm] = useState({ transaction_ref: '', admin_note: '', use_stripe: false });
+  const [processError, setProcessError] = useState('');
   const [processingWithdrawal, setProcessingWithdrawal] = useState(false);
+
+  // Contact Us email reply modal state
+  const [replyTarget, setReplyTarget] = useState(null);
+  const [replyText, setReplyText] = useState('');
+  const [sendingReply, setSendingReply] = useState(false);
+  const [replyError, setReplyError] = useState('');
 
   // Edit modal state
   const [editingUser, setEditingUser] = useState(null);
@@ -125,6 +137,19 @@ function AdminDashboard() {
   const [deleting, setDeleting] = useState(false);
   const [updatingWorkerId, setUpdatingWorkerId] = useState(null);
   const [contactMsg, setContactMsg] = useState('');
+
+  // Admin Profile & OTP Password state
+  const [profileForm, setProfileForm] = useState({
+    name: user?.name || '',
+    email: user?.email || '',
+    phone: user?.phone || '',
+    city: user?.city || '',
+    address: user?.address || '',
+    pincode: user?.pincode || '',
+  });
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileMsg, setProfileMsg] = useState('');
+  const [profileError, setProfileError] = useState('');
 
   // Load users, services, bookings, and contact messages when Admin Dashboard opens
   useEffect(() => {
@@ -156,6 +181,48 @@ function AdminDashboard() {
     fetchAdminData();
   }, []);
 
+  // Tab-aware auto-sync every 4s: always keeps withdrawals (for red alert) + active tab data fresh without hammering unused tables
+  useAutoRefresh(async () => {
+    const requests = [
+      api.get('/admin/withdrawals').then((res) => {
+        if (res.data?.withdrawals) setWithdrawals(res.data.withdrawals);
+        if (res.data?.summary) setWithdrawalSummary(res.data.summary);
+      }),
+    ];
+
+    if (activeTab === 'home' || activeTab === 'users' || activeTab === 'workers') {
+      requests.push(
+        api.get('/admin/users').then((res) => {
+          if (res.data?.users) setUsers(res.data.users);
+        })
+      );
+    }
+    if (activeTab === 'home' || activeTab === 'services') {
+      requests.push(
+        api.get('/admin/services').then((res) => {
+          if (res.data?.services) setServices(res.data.services);
+        })
+      );
+    }
+    if (activeTab === 'home' || activeTab === 'bookings' || activeTab === 'transactions' || activeTab === 'reviews') {
+      requests.push(
+        api.get('/admin/bookings').then((res) => {
+          if (res.data?.bookings) setBookings(res.data.bookings);
+          if (res.data?.summary) setBookingSummary(res.data.summary);
+        })
+      );
+    }
+    if (activeTab === 'home' || activeTab === 'contacts') {
+      requests.push(
+        api.get('/admin/contact-us').then((res) => {
+          if (res.data?.messages) setContacts(res.data.messages);
+        })
+      );
+    }
+
+    await Promise.all(requests);
+  }, 4000);
+
   const handleEditClick = (selectedUser) => {
     setEditingUser(selectedUser);
     setEditForm({
@@ -167,6 +234,33 @@ function AdminDashboard() {
     });
     setEditError('');
     setMessage('');
+  };
+
+  const handleSaveAdminProfile = async (e) => {
+    e.preventDefault();
+    setSavingProfile(true);
+    setProfileMsg('');
+    setProfileError('');
+    try {
+      const res = await api.put('/admin/profile', {
+        name: profileForm.name.trim(),
+        email: profileForm.email.trim(),
+        phone: profileForm.phone.trim(),
+        city: profileForm.city.trim(),
+        address: profileForm.address.trim(),
+        pincode: profileForm.pincode.trim(),
+      });
+      if (res.data?.user) {
+        updateUser(res.data.user);
+      }
+      setProfileMsg(res.data?.message || 'Profile updated!');
+    } catch (err) {
+      const errors = err.response?.data?.errors;
+      const firstError = errors ? Object.values(errors)[0][0] : null;
+      setProfileError(firstError || err.response?.data?.message || err.message || 'Could not update profile.');
+    } finally {
+      setSavingProfile(false);
+    }
   };
 
   const handleEditChange = (e) => {
@@ -241,11 +335,17 @@ function AdminDashboard() {
     }
   };
 
-  // One-click Accept / Reject directly from the Workers table
+  // One-click Accept / Reject directly from the Workers table (Optimistic UI with rollback)
   const handleQuickWorkerStatus = async (workerItem, newStatus) => {
+    const prevUsers = users;
     setUpdatingWorkerId(workerItem.id);
     setError('');
     setMessage('');
+    setUsers((prev) =>
+      prev.map((u) =>
+        u.id === workerItem.id && u.role === 'worker' ? { ...u, status: newStatus } : u
+      )
+    );
 
     try {
       const response = await api.put(`/admin/workers/${workerItem.id}`, {
@@ -256,8 +356,8 @@ function AdminDashboard() {
       });
 
       const updatedWorker = response.data.user;
-      setUsers(
-        users.map((u) =>
+      setUsers((prev) =>
+        prev.map((u) =>
           u.id === updatedWorker.id && u.role === 'worker' ? updatedWorker : u
         )
       );
@@ -267,7 +367,8 @@ function AdminDashboard() {
           : `${updatedWorker.name} has been Rejected.`
       );
     } catch (err) {
-      setError(err.response?.data?.message || 'Could not update worker status.');
+      setUsers(prevUsers);
+      setError(err.response?.data?.message || err.message || 'Could not update worker status.');
     } finally {
       setUpdatingWorkerId(null);
     }
@@ -331,21 +432,27 @@ function AdminDashboard() {
   };
 
   const handleToggleServiceActive = async (srv) => {
+    const prevServices = services;
     setServiceError('');
     setServiceMsg('');
+    setServices((prev) =>
+      prev.map((s) => (s.id === srv.id ? { ...s, is_active: !s.is_active } : s))
+    );
+
     try {
       const res = await api.put(`/admin/services/${srv.id}`, {
         ...srv,
         is_active: !srv.is_active,
       });
-      setServices(services.map((s) => (s.id === res.data.service.id ? res.data.service : s)));
+      setServices((prev) => prev.map((s) => (s.id === res.data.service.id ? res.data.service : s)));
       setServiceMsg(
         res.data.service.is_active
           ? `"${srv.title}" is now visible on Services page.`
           : `"${srv.title}" is now hidden from Services page.`
       );
     } catch (err) {
-      setError(err.response?.data?.message || 'Could not update service status.');
+      setServices(prevServices);
+      setError(err.response?.data?.message || err.message || 'Could not update service status.');
     }
   };
 
@@ -366,18 +473,25 @@ function AdminDashboard() {
     }
   };
 
-  const handleRefundBooking = async (bookingId) => {
+  const handleRefundBooking = async () => {
+    if (!refundModal?.booking) return;
+    const bookingId = refundModal.booking.id;
+    const deductFee = Boolean(refundModal.deductFee);
+
     setForcingBookingId(bookingId);
     setBookingMsg('');
     setError('');
     try {
-      const res = await api.post(`/admin/bookings/${bookingId}/refund`);
+      const res = await api.post(`/admin/bookings/${bookingId}/refund`, {
+        deduct_fee: deductFee,
+      });
       setBookings((prev) => prev.map((b) => (b.id === bookingId ? res.data.booking : b)));
       const refreshed = await api.get('/admin/bookings');
       if (refreshed.data.summary) setBookingSummary(refreshed.data.summary);
       setBookingMsg(res.data.message);
+      setRefundModal(null);
     } catch (err) {
-      setError(err.response?.data?.message || 'Could not refund booking.');
+      setError(err.response?.data?.message || err.message || 'Could not refund booking.');
     } finally {
       setForcingBookingId(null);
     }
@@ -385,7 +499,12 @@ function AdminDashboard() {
 
   const handleOpenProcessModal = (withdrawal, action) => {
     setProcessModal({ withdrawal, action });
-    setProcessForm({ transaction_ref: '', admin_note: '' });
+    setProcessForm({
+      transaction_ref: '',
+      admin_note: '',
+      use_stripe: action === 'pay' && withdrawal.method === 'stripe',
+    });
+    setProcessError('');
     setWithdrawalMsg('');
     setError('');
   };
@@ -394,10 +513,12 @@ function AdminDashboard() {
     e.preventDefault();
     if (!processModal) return;
     setProcessingWithdrawal(true);
+    setProcessError('');
     setError('');
     try {
       const res = await api.post(`/admin/withdrawals/${processModal.withdrawal.id}/process`, {
         action: processModal.action,
+        use_stripe: processModal.action === 'pay' && processForm.use_stripe,
         transaction_ref: processForm.transaction_ref.trim(),
         admin_note: processForm.admin_note.trim(),
       });
@@ -409,7 +530,9 @@ function AdminDashboard() {
       setWithdrawalMsg(res.data.message);
       setProcessModal(null);
     } catch (err) {
-      setError(err.response?.data?.message || 'Could not process withdrawal.');
+      const msg = err.response?.data?.message || 'Could not process withdrawal.';
+      setProcessError(msg);
+      setError(msg);
     } finally {
       setProcessingWithdrawal(false);
     }
@@ -431,7 +554,7 @@ function AdminDashboard() {
   const radius = 54;
   const circumference = 2 * Math.PI * radius;
   const roleSlices = [
-    { label: 'Customers', count: customerCount, color: '#4f46e5' },
+    { label: 'Customers', count: customerCount, color: '#10b981' },
     { label: 'Workers', count: workerCount, color: '#0ea5e9' },
   ];
 
@@ -449,19 +572,18 @@ function AdminDashboard() {
     { label: 'Rejected Accounts', count: rejectedCount, color: '#ef4444', badge: 'clay-red' },
   ];
 
-  // Separate Users (Customers + Admins) and Workers lists
-  const accountUsers = users.filter((u) => u.role !== 'worker');
+  // Separate Users (Customers only — hide Admin accounts from the Users list) and Workers lists
+  const accountUsers = users.filter((u) => u.role === 'customer');
   const workerList = users.filter((u) => u.role === 'worker');
 
-  // Filter Users table (Customers & Admins)
+  // Filter Users table (Customers)
   const filteredUsers = accountUsers.filter((u) => {
-    const matchesRole = roleFilter === 'all' || u.role === roleFilter;
     const q = search.trim().toLowerCase();
-    const matchesSearch =
+    return (
       u.name.toLowerCase().includes(q) ||
       u.email.toLowerCase().includes(q) ||
-      (u.phone || '').toLowerCase().includes(q);
-    return matchesRole && matchesSearch;
+      (u.phone || '').toLowerCase().includes(q)
+    );
   });
 
   // Filter Workers table (with status filter & search)
@@ -486,6 +608,16 @@ function AdminDashboard() {
       (s.location || '').toLowerCase().includes(q);
     return matchesCat && matchesSearch;
   });
+
+  // Count unreplied contact messages and active bookings for sidebar alert badges
+  const unrepliedContactsCount = contacts.filter((c) => !c.replied_at).length;
+  const activeBookingsCount = bookings.filter(
+    (b) => !['completed', 'rejected', 'cancelled', 'refunded'].includes(b.status)
+  ).length;
+  const completedBookingsCount = bookings.filter((b) => b.status === 'completed').length;
+  const rejectedOrRefundedCount = bookings.filter((b) =>
+    ['rejected', 'cancelled', 'refunded'].includes(b.status)
+  ).length;
 
   // Filter contact messages table
   const filteredContacts = contacts.filter((c) => {
@@ -568,6 +700,13 @@ function AdminDashboard() {
     );
   });
 
+  // Pending withdrawal requests (drives persistent red Admin alert until paid or rejected)
+  const pendingWithdrawals = withdrawals.filter((w) => w.status === 'pending');
+  const pendingWithdrawalTotal = pendingWithdrawals.reduce(
+    (sum, w) => sum + Number(w.amount || 0),
+    0
+  );
+
   // Unified Transactions Ledger (Booking Payments + Refunds + Worker Payouts)
   const transactions = [
     ...bookings
@@ -602,7 +741,7 @@ function AdminDashboard() {
         uid: `wd-${w.id}`,
         kind: 'payout',
         label: `Worker Payout (${String(w.method || '').toUpperCase()})`,
-        badge: 'clay-purple',
+        badge: 'clay-teal',
         sign: '-',
         amount: Number(w.amount || 0),
         party: w.worker?.name || 'Worker',
@@ -680,7 +819,16 @@ function AdminDashboard() {
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
             <FiCalendar size={16} aria-hidden="true" /> Bookings
           </span>
-          <span className="sidebar-count">{bookings.length}</span>
+          <span
+            className="sidebar-count"
+            style={
+              activeBookingsCount > 0
+                ? { background: '#ef4444', color: '#ffffff', fontWeight: '800' }
+                : undefined
+            }
+          >
+            {activeBookingsCount}
+          </span>
         </button>
 
         <button
@@ -691,7 +839,16 @@ function AdminDashboard() {
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
             <FiDollarSign size={16} aria-hidden="true" /> Withdrawals
           </span>
-          <span className="sidebar-count">{withdrawalSummary.pending_count || withdrawals.length}</span>
+          <span
+            className="sidebar-count"
+            style={
+              pendingWithdrawals.length > 0
+                ? { background: '#ef4444', color: '#ffffff', fontWeight: '800' }
+                : undefined
+            }
+          >
+            {pendingWithdrawals.length > 0 ? pendingWithdrawals.length : withdrawals.length}
+          </span>
         </button>
 
         <button
@@ -724,7 +881,26 @@ function AdminDashboard() {
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
             <FiMail size={16} aria-hidden="true" /> Contact Us
           </span>
-          <span className="sidebar-count">{contacts.length}</span>
+          <span
+            className="sidebar-count"
+            style={
+              unrepliedContactsCount > 0
+                ? { background: '#ef4444', color: '#ffffff', fontWeight: '800' }
+                : undefined
+            }
+          >
+            {unrepliedContactsCount}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('profile')}
+          className={`sidebar-btn ${activeTab === 'profile' ? 'active' : ''}`}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+            <FiUser size={16} aria-hidden="true" /> Admin Profile
+          </span>
         </button>
       </aside>
 
@@ -735,7 +911,7 @@ function AdminDashboard() {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
             <div>
               <span
-                className="clay-purple"
+                className="clay-mint"
                 style={{
                   display: 'inline-block',
                   padding: '4px 12px',
@@ -754,7 +930,7 @@ function AdminDashboard() {
                 {activeTab === 'home' &&
                   'Platform overview of customers, workers, and verification status.'}
                 {activeTab === 'users' &&
-                  'Manage customer and admin accounts from the users table.'}
+                  'Manage customer accounts from the users table.'}
                 {activeTab === 'workers' &&
                   'Review worker profiles, verify photo/ID/certificate, and approve or reject.'}
                 {activeTab === 'services' &&
@@ -766,28 +942,123 @@ function AdminDashboard() {
                 {activeTab === 'transactions' &&
                   'Complete financial ledger of booking payments, refunds, and worker payouts.'}
                 {activeTab === 'reviews' &&
-                  'All customer star ratings and service feedback across HomeCare.'}
+                  'All customer star ratings and service feedback across HomeMaintenance.'}
                 {activeTab === 'contacts' &&
                   'Messages submitted by visitors through the Contact Us page.'}
+                {activeTab === 'profile' &&
+                  'Update your Admin profile, email address, and password via Email OTP verification.'}
               </p>
             </div>
 
-            {pendingCount > 0 && (
+            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+              {pendingWithdrawals.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('withdrawals')}
+                  className="clay-btn clay-red"
+                  style={{
+                    padding: '10px 16px',
+                    fontSize: '13px',
+                    fontWeight: '700',
+                    border: '1px solid #ef4444',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                  }}
+                >
+                  <FiAlertCircle size={15} aria-hidden="true" />
+                  {pendingWithdrawals.length} Withdrawal{pendingWithdrawals.length > 1 ? 's' : ''} Pending (₹
+                  {pendingWithdrawalTotal.toFixed(0)})
+                </button>
+              )}
+
+              {pendingCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('workers');
+                    setWorkerStatusFilter('pending');
+                    setWorkerPage(1);
+                  }}
+                  className="clay-btn clay-amber"
+                  style={{ padding: '10px 16px', fontSize: '13px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <FiClock size={14} aria-hidden="true" /> {pendingCount} Worker{pendingCount > 1 ? 's' : ''} Pending Approval
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Persistent Red Popup Banner whenever any withdrawal is still Pending */}
+        {pendingWithdrawals.length > 0 && (
+          <div
+            role="alert"
+            style={{
+              background: '#fef2f2',
+              border: '2px solid #ef4444',
+              borderRadius: '18px',
+              padding: '14px 18px',
+              boxShadow: '0 10px 24px rgba(239, 68, 68, 0.16)',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '12px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
+              <div
+                style={{
+                  background: '#ef4444',
+                  color: '#ffffff',
+                  borderRadius: '12px',
+                  width: '36px',
+                  height: '36px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                }}
+              >
+                <FiAlertCircle size={20} aria-hidden="true" />
+              </div>
+              <div>
+                <div style={{ fontSize: '15px', fontWeight: '800', color: '#991b1b' }}>
+                  Action Required: {pendingWithdrawals.length} Pending Worker Withdrawal Request
+                  {pendingWithdrawals.length > 1 ? 's' : ''} (₹{pendingWithdrawalTotal.toFixed(2)})
+                </div>
+                <div style={{ fontSize: '13px', color: '#b91c1c', marginTop: '2px' }}>
+                  {pendingWithdrawals
+                    .slice(0, 3)
+                    .map((w) => `${w.worker?.name || 'Worker'} (₹${w.amount} via ${String(w.method || '').toUpperCase()})`)
+                    .join(' • ')}
+                  {pendingWithdrawals.length > 3 ? ` • +${pendingWithdrawals.length - 3} more` : ''} — pay or reject to clear this alert.
+                </div>
+              </div>
+            </div>
+
+            {activeTab !== 'withdrawals' && (
               <button
                 type="button"
-                onClick={() => {
-                  setActiveTab('workers');
-                  setWorkerStatusFilter('pending');
-                  setWorkerPage(1);
+                onClick={() => setActiveTab('withdrawals')}
+                className="clay-btn"
+                style={{
+                  background: '#dc2626',
+                  color: '#ffffff',
+                  padding: '9px 16px',
+                  fontSize: '13px',
+                  fontWeight: '700',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
                 }}
-                className="clay-btn clay-amber"
-                style={{ padding: '10px 16px', fontSize: '13px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
               >
-                <FiClock size={14} aria-hidden="true" /> {pendingCount} Worker{pendingCount > 1 ? 's' : ''} Pending Approval
+                Review Withdrawals <FiArrowRight size={14} aria-hidden="true" />
               </button>
             )}
           </div>
-        </div>
+        )}
 
         {error && (
           <p
@@ -804,7 +1075,7 @@ function AdminDashboard() {
             {/* Top Stat Cards */}
             <div className="cards-grid-4">
               <div className="panel-card stat-card">
-                <div className="stat-icon clay-purple">
+                <div className="stat-icon clay-teal">
                   <StatIcon type="total" />
                 </div>
                 <div>
@@ -851,10 +1122,15 @@ function AdminDashboard() {
                 <h2 style={{ fontSize: '24px', color: '#0f172a', marginTop: '4px' }}>
                   ₹{grossCollected.toFixed(2)}
                 </h2>
+                <p style={{ fontSize: '11px', color: '#64748b', marginTop: '4px' }}>
+                  {bookings.length} bookings •{' '}
+                  <span style={{ color: '#059669', fontWeight: '700' }}>{completedBookingsCount} completed</span> •{' '}
+                  <span style={{ color: '#dc2626', fontWeight: '700' }}>{rejectedOrRefundedCount} rejected/refunded</span>
+                </p>
               </div>
 
               <div className="panel-card">
-                <p style={{ fontSize: '13px', color: '#64748b' }}>HomeCare Total Profit</p>
+                <p style={{ fontSize: '13px', color: '#64748b' }}>HomeMaintenance Total Profit</p>
                 <h2 style={{ fontSize: '24px', color: '#059669', marginTop: '4px' }}>
                   ₹{totalProfit.toFixed(2)}
                 </h2>
@@ -863,7 +1139,7 @@ function AdminDashboard() {
 
               <div className="panel-card">
                 <p style={{ fontSize: '13px', color: '#64748b' }}>Worker Payouts (Paid)</p>
-                <h2 style={{ fontSize: '24px', color: '#4f46e5', marginTop: '4px' }}>
+                <h2 style={{ fontSize: '24px', color: '#059669', marginTop: '4px' }}>
                   ₹{Number(withdrawalSummary.paid_total || 0).toFixed(2)}
                 </h2>
               </div>
@@ -884,7 +1160,7 @@ function AdminDashboard() {
                   Users &amp; Workers Breakdown
                 </h3>
                 <p style={{ fontSize: '13px', color: '#64748b', marginBottom: '18px' }}>
-                  Share of Customers and Workers on HomeCare
+                  Share of Customers and Workers on HomeMaintenance
                 </p>
 
                 <div className="donut-layout">
@@ -1059,7 +1335,7 @@ function AdminDashboard() {
           </>
         )}
 
-        {/* TAB 2: USERS TABLE (Customers & Admins) */}
+        {/* TAB 2: USERS TABLE (Customers) */}
         {activeTab === 'users' && (
           <div className="panel-card">
             <div
@@ -1073,25 +1349,6 @@ function AdminDashboard() {
               }}
             >
               <h2 style={{ fontSize: '20px', fontWeight: '700' }}>Users ({accountUsers.length})</h2>
-
-              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                {['all', 'customer', 'admin'].map((role) => (
-                  <button
-                    key={role}
-                    type="button"
-                    onClick={() => {
-                      setRoleFilter(role);
-                      setUserPage(1);
-                    }}
-                    className={`clay-btn ${
-                      roleFilter === role ? 'clay-btn-primary' : 'clay-btn-secondary'
-                    }`}
-                    style={{ padding: '7px 14px', fontSize: '13px', textTransform: 'capitalize' }}
-                  >
-                    {role}
-                  </button>
-                ))}
-              </div>
             </div>
 
             <div style={{ marginBottom: '16px' }}>
@@ -1463,25 +1720,65 @@ function AdminDashboard() {
                         <td style={{ fontWeight: '600' }}>{item.name}</td>
                         <td>{item.email}</td>
                         <td style={{ whiteSpace: 'nowrap' }}>{item.phone || '—'}</td>
-                        <td style={{ maxWidth: '380px' }}>{item.message}</td>
+                        <td style={{ maxWidth: '380px' }}>
+                          <div>{item.message}</div>
+                          {item.admin_reply && (
+                            <div
+                              style={{
+                                marginTop: '6px',
+                                padding: '6px 10px',
+                                borderRadius: '10px',
+                                background: '#ecfdf5',
+                                border: '1px solid #a7f3d0',
+                                fontSize: '12px',
+                                color: '#065f46',
+                              }}
+                            >
+                              <strong>Your Reply:</strong> {item.admin_reply}
+                            </div>
+                          )}
+                        </td>
                         <td style={{ whiteSpace: 'nowrap', color: '#64748b' }}>
-                          {item.created_at ? new Date(item.created_at).toLocaleDateString() : '—'}
+                          <div>{item.created_at ? new Date(item.created_at).toLocaleDateString() : '—'}</div>
+                          {item.replied_at && (
+                            <span
+                              className="badge-pill clay-mint"
+                              style={{ marginTop: '4px', fontSize: '11px', padding: '2px 8px', display: 'inline-block' }}
+                            >
+                              ✓ Replied
+                            </span>
+                          )}
                         </td>
                         <td>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setDeleteTarget({
-                                type: 'contact',
-                                id: item.id,
-                                label: `message from ${item.name}`,
-                              })
-                            }
-                            className="clay-btn clay-red"
-                            style={{ padding: '6px 14px', fontSize: '13px' }}
-                          >
-                            Delete
-                          </button>
+                          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setReplyTarget(item);
+                                setReplyText(item.admin_reply || '');
+                                setReplyError('');
+                                setContactMsg('');
+                              }}
+                              className={`clay-btn ${item.replied_at ? 'clay-btn-secondary' : 'clay-mint'}`}
+                              style={{ padding: '6px 12px', fontSize: '13px', fontWeight: '700' }}
+                            >
+                              {item.replied_at ? 'Reply Again' : 'Reply'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDeleteTarget({
+                                  type: 'contact',
+                                  id: item.id,
+                                  label: `message from ${item.name}`,
+                                })
+                              }
+                              className="clay-btn clay-red"
+                              style={{ padding: '6px 14px', fontSize: '13px' }}
+                            >
+                              Delete
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -1671,12 +1968,26 @@ function AdminDashboard() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
             <div className="cards-grid-4">
               <div className="panel-card">
-                <p style={{ fontSize: '13px', color: '#64748b' }}>Total Bookings</p>
-                <h2 style={{ fontSize: '24px' }}>{bookingSummary.total_bookings}</h2>
+                <p style={{ fontSize: '13px', color: '#64748b' }}>
+                  Total Bookings ({bookingSummary.total_bookings})
+                </p>
+                <h2 style={{ fontSize: '24px', color: activeBookingsCount > 0 ? '#b45309' : '#0f172a' }}>
+                  {activeBookingsCount}{' '}
+                  <span style={{ fontSize: '14px', fontWeight: '600', color: '#64748b' }}>Active</span>
+                </h2>
+                <p style={{ fontSize: '12px', color: '#64748b', marginTop: '4px' }}>
+                  <span style={{ color: '#059669', fontWeight: '700' }}>
+                    {completedBookingsCount} Completed
+                  </span>
+                  {' • '}
+                  <span style={{ color: '#dc2626', fontWeight: '700' }}>
+                    {rejectedOrRefundedCount} Rejected / Refunded
+                  </span>
+                </p>
               </div>
               <div className="panel-card">
                 <p style={{ fontSize: '13px', color: '#64748b' }}>Escrow Held / Refunded</p>
-                <h2 style={{ fontSize: '24px', color: '#4f46e5' }}>
+                <h2 style={{ fontSize: '24px', color: '#059669' }}>
                   ₹{bookingSummary.escrow_held}{' '}
                   <span style={{ fontSize: '14px', color: '#dc2626', fontWeight: '600' }}>
                     (/ ₹{bookingSummary.refunded_total} refunded)
@@ -1684,7 +1995,7 @@ function AdminDashboard() {
                 </h2>
               </div>
               <div className="panel-card">
-                <p style={{ fontSize: '13px', color: '#64748b' }}>HomeCare Fees (20% + 10% Cancel)</p>
+                <p style={{ fontSize: '13px', color: '#64748b' }}>HomeMaintenance Fees (20% + 10% Cancel)</p>
                 <h2 style={{ fontSize: '24px', color: '#059669' }}>
                   ₹{(Number(bookingSummary.platform_commission_20 || 0) + Number(bookingSummary.cancellation_fees || 0)).toFixed(2)}
                 </h2>
@@ -1733,7 +2044,7 @@ function AdminDashboard() {
                           <td>
                             {b.customer?.name}{' '}
                             {b.customer_id === user?.id && (
-                              <span style={{ fontSize: '11px', color: '#4f46e5', fontWeight: '700' }}>
+                              <span style={{ fontSize: '11px', color: '#059669', fontWeight: '700' }}>
                                 (You)
                               </span>
                             )}
@@ -1749,7 +2060,20 @@ function AdminDashboard() {
                             </span>
                           </td>
                           <td>
-                            <span className="badge-pill clay-blue">{b.status}</span>
+                            <span
+                              className={`badge-pill ${
+                                b.status === 'completed'
+                                  ? 'clay-mint'
+                                  : ['rejected', 'cancelled', 'refunded'].includes(b.status)
+                                  ? 'clay-red'
+                                  : b.status === 'in_progress'
+                                  ? 'clay-teal'
+                                  : 'clay-amber'
+                              }`}
+                              style={{ textTransform: 'capitalize' }}
+                            >
+                              {String(b.status || '').replace(/_/g, ' ')}
+                            </span>
                           </td>
                           <td>
                             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
@@ -1768,7 +2092,7 @@ function AdminDashboard() {
                                 <button
                                   type="button"
                                   disabled={forcingBookingId === b.id}
-                                  onClick={() => handleRefundBooking(b.id)}
+                                  onClick={() => setRefundModal({ booking: b, step: 1, deductFee: false })}
                                   className="clay-btn clay-red"
                                   style={{ padding: '6px 12px', fontSize: '12px' }}
                                 >
@@ -1803,7 +2127,7 @@ function AdminDashboard() {
               </div>
               <div className="panel-card">
                 <p style={{ fontSize: '13px', color: '#64748b' }}>Pending Amount</p>
-                <h2 style={{ fontSize: '24px', color: '#4f46e5' }}>₹{withdrawalSummary.pending_amount}</h2>
+                <h2 style={{ fontSize: '24px', color: '#059669' }}>₹{withdrawalSummary.pending_amount}</h2>
               </div>
               <div className="panel-card">
                 <p style={{ fontSize: '13px', color: '#64748b' }}>Total Paid Out</p>
@@ -1847,10 +2171,25 @@ function AdminDashboard() {
                           <td>
                             <div style={{ fontWeight: '600' }}>{w.worker?.name}</div>
                             <div style={{ fontSize: '12px', color: '#64748b' }}>{w.worker?.phone || w.worker?.email}</div>
+                            {w.worker?.stripe_account_id && (
+                              <span
+                                className={`badge-pill ${w.worker?.stripe_onboarded ? 'clay-mint' : 'clay-amber'}`}
+                                style={{ marginTop: '4px', fontSize: '11px', padding: '2px 8px' }}
+                              >
+                                {w.worker?.stripe_onboarded ? 'Stripe Ready' : 'Stripe Incomplete'}
+                              </span>
+                            )}
                           </td>
                           <td style={{ fontWeight: '700', color: '#0f172a' }}>₹{w.amount}</td>
                           <td style={{ fontSize: '13px' }}>
-                            {w.method === 'upi' ? (
+                            {w.method === 'stripe' ? (
+                              <div>
+                                <div><strong>Stripe Express</strong></div>
+                                <div style={{ fontSize: '12px', color: '#475569' }}>
+                                  {w.worker?.stripe_account_id || 'Connected Account'}
+                                </div>
+                              </div>
+                            ) : w.method === 'upi' ? (
                               <span><strong>UPI:</strong> {w.upi_id}</span>
                             ) : (
                               <div>
@@ -1873,7 +2212,9 @@ function AdminDashboard() {
                             </span>
                           </td>
                           <td style={{ fontSize: '13px', color: '#475569' }}>
-                            {w.transaction_ref ? `UTR: ${w.transaction_ref}` : w.admin_note || '—'}
+                            {w.transaction_ref
+                              ? `${w.transaction_ref.startsWith('tr_') ? 'Stripe' : 'UTR'}: ${w.transaction_ref}`
+                              : w.admin_note || '—'}
                           </td>
                           <td>
                             {w.status === 'pending' ? (
@@ -1884,7 +2225,7 @@ function AdminDashboard() {
                                   className="clay-btn clay-mint"
                                   style={{ padding: '6px 12px', fontSize: '12px' }}
                                 >
-                                  ✓ Mark Paid
+                                  {w.method === 'stripe' ? '✓ Pay via Stripe' : '✓ Mark Paid'}
                                 </button>
                                 <button
                                   type="button"
@@ -1918,7 +2259,7 @@ function AdminDashboard() {
                 <h2 style={{ fontSize: '24px' }}>₹{grossCollected.toFixed(2)}</h2>
               </div>
               <div className="panel-card">
-                <p style={{ fontSize: '13px', color: '#64748b' }}>HomeCare Total Profit</p>
+                <p style={{ fontSize: '13px', color: '#64748b' }}>HomeMaintenance Total Profit</p>
                 <h2 style={{ fontSize: '24px', color: '#059669' }}>₹{totalProfit.toFixed(2)}</h2>
               </div>
               <div className="panel-card">
@@ -1927,7 +2268,7 @@ function AdminDashboard() {
               </div>
               <div className="panel-card">
                 <p style={{ fontSize: '13px', color: '#64748b' }}>Worker Payouts (Paid)</p>
-                <h2 style={{ fontSize: '24px', color: '#4f46e5' }}>₹{Number(withdrawalSummary.paid_total || 0).toFixed(2)}</h2>
+                <h2 style={{ fontSize: '24px', color: '#059669' }}>₹{Number(withdrawalSummary.paid_total || 0).toFixed(2)}</h2>
               </div>
             </div>
 
@@ -2078,6 +2419,127 @@ function AdminDashboard() {
                 </div>
               )}
             </div>
+          </div>
+        )}
+
+        {/* TAB 9: ADMIN PROFILE & SMTP OTP PASSWORD */}
+        {activeTab === 'profile' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+            {/* Admin Profile Form */}
+            <div className="panel-card">
+              <h2 style={{ fontSize: '20px', fontWeight: '700', marginBottom: '4px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                <FiUser size={18} aria-hidden="true" /> Admin Profile Details
+              </h2>
+              <p style={{ fontSize: '13px', color: '#64748b', marginBottom: '16px' }}>
+                Set your real email address here so Email OTP verification codes arrive in your inbox.
+              </p>
+
+              {profileMsg && (
+                <p className="clay-mint" style={{ padding: '10px 14px', borderRadius: '12px', fontSize: '14px', fontWeight: '600', marginBottom: '14px' }}>
+                  ✓ {profileMsg}
+                </p>
+              )}
+              {profileError && (
+                <p className="clay-red" style={{ padding: '10px 14px', borderRadius: '12px', fontSize: '14px', marginBottom: '14px' }}>
+                  {profileError}
+                </p>
+              )}
+
+              <form onSubmit={handleSaveAdminProfile}>
+                <div className="form-grid-2" style={{ marginBottom: '12px' }}>
+                  <div>
+                    <label style={{ display: 'block', marginBottom: '6px', fontWeight: '600', fontSize: '14px' }}>
+                      Full Name <span className="req-star">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      className="clay-input"
+                      value={profileForm.name}
+                      onChange={(e) => setProfileForm({ ...profileForm, name: e.target.value })}
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', marginBottom: '6px', fontWeight: '600', fontSize: '14px' }}>
+                      Admin Email <span className="req-star">*</span>
+                    </label>
+                    <input
+                      type="email"
+                      className="clay-input"
+                      value={profileForm.email}
+                      onChange={(e) => setProfileForm({ ...profileForm, email: e.target.value })}
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="form-grid-2" style={{ marginBottom: '12px' }}>
+                  <div>
+                    <label style={{ display: 'block', marginBottom: '6px', fontWeight: '600', fontSize: '14px' }}>
+                      Phone Number
+                    </label>
+                    <input
+                      type="tel"
+                      className="clay-input"
+                      value={profileForm.phone}
+                      onChange={(e) => setProfileForm({ ...profileForm, phone: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', marginBottom: '6px', fontWeight: '600', fontSize: '14px' }}>
+                      City
+                    </label>
+                    <input
+                      type="text"
+                      className="clay-input"
+                      value={profileForm.city}
+                      onChange={(e) => setProfileForm({ ...profileForm, city: e.target.value })}
+                    />
+                  </div>
+                </div>
+
+                <div className="form-grid-2" style={{ marginBottom: '16px' }}>
+                  <div>
+                    <label style={{ display: 'block', marginBottom: '6px', fontWeight: '600', fontSize: '14px' }}>
+                      Address
+                    </label>
+                    <input
+                      type="text"
+                      className="clay-input"
+                      value={profileForm.address}
+                      onChange={(e) => setProfileForm({ ...profileForm, address: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', marginBottom: '6px', fontWeight: '600', fontSize: '14px' }}>
+                      Pincode
+                    </label>
+                    <input
+                      type="text"
+                      className="clay-input"
+                      value={profileForm.pincode}
+                      onChange={(e) => setProfileForm({ ...profileForm, pincode: e.target.value })}
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={savingProfile}
+                  className="clay-btn clay-btn-primary"
+                >
+                  {savingProfile ? 'Saving...' : 'Save Admin Profile'}
+                </button>
+              </form>
+            </div>
+
+            <OtpPasswordCard
+              title="Change Admin Password (Email OTP)"
+              email={user?.email}
+              sendEndpoint="/admin/profile/send-password-otp"
+              updateEndpoint="/admin/profile/update-password"
+              cardClass="panel-card"
+            />
           </div>
         )}
       </div>
@@ -2429,8 +2891,10 @@ function AdminDashboard() {
                   >
                     <option value="clay-blue">Blue</option>
                     <option value="clay-amber">Amber</option>
-                    <option value="clay-purple">Purple</option>
-                    <option value="clay-mint">Mint</option>
+                    <option value="clay-mint">Green / Mint</option>
+                    <option value="clay-orange">Orange</option>
+                    <option value="clay-teal">Teal</option>
+                    <option value="clay-rose">Rose</option>
                   </select>
                 </div>
               </div>
@@ -2478,6 +2942,130 @@ function AdminDashboard() {
         </div>
       )}
 
+      {/* Admin 2-Step Refund Confirmation Modal */}
+      {refundModal && (
+        <div className="modal-backdrop">
+          <div className="clay-card" style={{ width: '100%', maxWidth: '460px' }}>
+            <h2 style={{ fontSize: '20px', fontWeight: '800', marginBottom: '8px', color: '#b91c1c' }}>
+              {refundModal.step === 1
+                ? `Refund Booking #${refundModal.booking.id}`
+                : 'Are You Sure? Confirm Refund'}
+            </h2>
+            <p style={{ fontSize: '14px', color: '#475569', marginBottom: '12px' }}>
+              Customer: <strong>{refundModal.booking.customer?.name}</strong> • Service:{' '}
+              <strong>{refundModal.booking.service?.title}</strong>
+            </p>
+
+            {refundModal.step === 1 ? (
+              <>
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    fontSize: '13px',
+                    fontWeight: '600',
+                    marginBottom: '12px',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={refundModal.deductFee}
+                    onChange={(e) =>
+                      setRefundModal((prev) => ({ ...prev, deductFee: e.target.checked }))
+                    }
+                  />
+                  Deduct 10% platform cancellation fee (refund 90%)
+                </label>
+
+                <div style={{ background: '#f8fafc', borderRadius: '12px', padding: '12px', fontSize: '14px', marginBottom: '16px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span>Total Paid</span>
+                    <strong>₹{Number(refundModal.booking.total_amount).toFixed(2)}</strong>
+                  </div>
+                  {refundModal.deductFee && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', color: '#dc2626' }}>
+                      <span>10% Platform Fee</span>
+                      <strong>-₹{(Number(refundModal.booking.total_amount) * 0.10).toFixed(2)}</strong>
+                    </div>
+                  )}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid #e2e8f0', paddingTop: '6px', color: '#059669' }}>
+                    <strong>Refund Amount ({refundModal.deductFee ? '90%' : '100%'})</strong>
+                    <strong>
+                      ₹
+                      {(refundModal.deductFee
+                        ? Number(refundModal.booking.total_amount) * 0.90
+                        : Number(refundModal.booking.total_amount)
+                      ).toFixed(2)}
+                    </strong>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
+                  <button
+                    type="button"
+                    onClick={() => setRefundModal(null)}
+                    className="clay-btn clay-btn-secondary"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRefundModal((prev) => ({ ...prev, step: 2 }))}
+                    className="clay-btn clay-red"
+                  >
+                    Continue to Refund →
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div
+                  className="clay-red"
+                  style={{ padding: '12px 14px', borderRadius: '12px', fontSize: '14px', fontWeight: '600', marginBottom: '16px', border: '1px solid #ef4444' }}
+                >
+                  Are you sure you want to confirm this refund?{' '}
+                  {refundModal.deductFee ? (
+                    <>
+                      <strong>10% (-₹{(Number(refundModal.booking.total_amount) * 0.10).toFixed(2)})</strong> will be
+                      deducted and <strong>₹{(Number(refundModal.booking.total_amount) * 0.90).toFixed(2)}</strong> will
+                      be refunded via Stripe.
+                    </>
+                  ) : (
+                    <>
+                      Full amount <strong>₹{Number(refundModal.booking.total_amount).toFixed(2)} (100%)</strong> will be
+                      refunded via Stripe.
+                    </>
+                  )}{' '}
+                  This action cannot be undone.
+                </div>
+
+                <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
+                  <button
+                    type="button"
+                    onClick={() => setRefundModal((prev) => ({ ...prev, step: 1 }))}
+                    className="clay-btn clay-btn-secondary"
+                  >
+                    ← Back
+                  </button>
+                  <button
+                    type="button"
+                    disabled={forcingBookingId === refundModal.booking.id}
+                    onClick={handleRefundBooking}
+                    className="clay-btn clay-red"
+                  >
+                    {forcingBookingId === refundModal.booking.id
+                      ? 'Refunding...'
+                      : '✓ Yes, Confirm Refund'}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Process Withdrawal Modal */}
       {processModal && (
         <div className="modal-backdrop">
@@ -2490,8 +3078,51 @@ function AdminDashboard() {
               <strong>₹{processModal.withdrawal.amount}</strong>
             </p>
 
+            {processError && (
+              <p
+                className="clay-red"
+                style={{ padding: '10px 14px', borderRadius: '12px', fontSize: '13px', marginBottom: '14px' }}
+              >
+                {processError}
+              </p>
+            )}
+
             <form onSubmit={handleProcessWithdrawalSubmit}>
-              {processModal.action === 'pay' && (
+              {processModal.action === 'pay' && processModal.withdrawal.method === 'stripe' && (
+                <div
+                  className="clay-mint"
+                  style={{ padding: '10px 14px', borderRadius: '12px', fontSize: '13px', fontWeight: '600', marginBottom: '12px' }}
+                >
+                  This will execute a real Stripe Transfer from your HomeMaintenance Stripe Sandbox balance to{' '}
+                  <code>{processModal.withdrawal.worker?.stripe_account_id || 'connected account'}</code>.
+                </div>
+              )}
+
+              {processModal.action === 'pay' &&
+                processModal.withdrawal.method !== 'stripe' &&
+                processModal.withdrawal.worker?.stripe_account_id &&
+                processModal.withdrawal.worker?.stripe_onboarded && (
+                  <label
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      fontSize: '13px',
+                      fontWeight: '600',
+                      marginBottom: '12px',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={processForm.use_stripe}
+                      onChange={(e) => setProcessForm({ ...processForm, use_stripe: e.target.checked })}
+                    />
+                    Pay automatically via Stripe Connect ({processModal.withdrawal.worker.stripe_account_id})
+                  </label>
+                )}
+
+              {processModal.action === 'pay' && !processForm.use_stripe && (
                 <div style={{ marginBottom: '12px' }}>
                   <label style={{ display: 'block', marginBottom: '6px', fontWeight: '600', fontSize: '14px' }}>
                     UTR / Transaction Reference (Optional)
@@ -2517,7 +3148,9 @@ function AdminDashboard() {
                   onChange={(e) => setProcessForm({ ...processForm, admin_note: e.target.value })}
                   placeholder={
                     processModal.action === 'pay'
-                      ? 'e.g., Sent via UPI'
+                      ? processForm.use_stripe
+                        ? 'e.g., Paid via Stripe Transfer'
+                        : 'e.g., Sent via UPI'
                       : 'e.g., Invalid UPI ID — please re-submit'
                   }
                 />
@@ -2539,8 +3172,103 @@ function AdminDashboard() {
                   {processingWithdrawal
                     ? 'Processing...'
                     : processModal.action === 'pay'
-                    ? '✓ Confirm Paid'
+                    ? processForm.use_stripe
+                      ? '✓ Pay via Stripe'
+                      : '✓ Confirm Paid'
                     : '✕ Reject & Return to Wallet'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Contact Us Email Reply Modal */}
+      {replyTarget && (
+        <div className="modal-backdrop">
+          <div className="clay-card" style={{ maxWidth: '500px', width: '100%' }}>
+            <h2 style={{ fontSize: '20px', fontWeight: '800', marginBottom: '4px' }}>
+              Reply to {replyTarget.name}
+            </h2>
+            <p style={{ fontSize: '13px', color: '#64748b', marginBottom: '12px' }}>
+              Sends an email directly to <strong>{replyTarget.email}</strong> (Reply-To:{' '}
+              <strong>{user?.email}</strong>)
+            </p>
+
+            <div
+              style={{
+                background: '#f8fafc',
+                border: '1px solid #e2e8f0',
+                borderRadius: '12px',
+                padding: '10px 12px',
+                fontSize: '13px',
+                color: '#334155',
+                marginBottom: '14px',
+              }}
+            >
+              <strong>Message:</strong> {replyTarget.message}
+            </div>
+
+            {replyError && (
+              <p
+                className="clay-red"
+                style={{ padding: '10px 12px', borderRadius: '10px', fontSize: '13px', marginBottom: '12px' }}
+              >
+                {replyError}
+              </p>
+            )}
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!replyText.trim()) return;
+                setSendingReply(true);
+                setReplyError('');
+                try {
+                  const res = await api.post(`/admin/contact-us/${replyTarget.id}/reply`, {
+                    reply: replyText.trim(),
+                  });
+                  setContacts((prev) =>
+                    prev.map((c) => (c.id === replyTarget.id ? res.data.data : c))
+                  );
+                  setContactMsg(res.data.message);
+                  setReplyTarget(null);
+                  setReplyText('');
+                } catch (err) {
+                  setReplyError(err.response?.data?.message || 'Could not send email reply.');
+                } finally {
+                  setSendingReply(false);
+                }
+              }}
+            >
+              <div style={{ marginBottom: '14px' }}>
+                <label style={{ display: 'block', marginBottom: '6px', fontWeight: '600', fontSize: '14px' }}>
+                  Your Email Reply <span className="req-star">*</span>
+                </label>
+                <textarea
+                  rows="4"
+                  className="clay-input"
+                  value={replyText}
+                  onChange={(e) => setReplyText(e.target.value)}
+                  placeholder="Write your reply message to send via email..."
+                  required
+                />
+              </div>
+
+              <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  onClick={() => setReplyTarget(null)}
+                  className="clay-btn clay-btn-secondary"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={sendingReply}
+                  className="clay-btn clay-btn-primary"
+                >
+                  {sendingReply ? 'Sending Email...' : 'Send Email Reply'}
                 </button>
               </div>
             </form>

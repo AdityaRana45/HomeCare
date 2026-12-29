@@ -12,7 +12,7 @@ export function downloadBookingPdf(booking, currentUser = null) {
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(20);
   doc.setFont('helvetica', 'bold');
-  doc.text('HomeCare', 16, 17);
+  doc.text('HomeMaintenance', 16, 17);
   doc.setFontSize(11);
   doc.setFont('helvetica', 'normal');
   doc.text('Official Booking Confirmation & Payment Receipt', 16, 26);
@@ -24,7 +24,7 @@ export function downloadBookingPdf(booking, currentUser = null) {
   const addSectionTitle = (title) => {
     doc.setFontSize(12);
     doc.setFont('helvetica', 'bold');
-    doc.setTextColor(79, 70, 229);
+    doc.setTextColor(5, 150, 105);
     doc.text(title, 16, y);
     y += 3;
     doc.setDrawColor(226, 232, 240);
@@ -93,8 +93,8 @@ export function downloadBookingPdf(booking, currentUser = null) {
   doc.setFontSize(9.5);
   doc.setTextColor(71, 85, 105);
   const footerText =
-    'Escrow Policy: Your payment is safely held by HomeCare. It is 100% auto-refunded if the worker declines or if you cancel before acceptance. 80% is released to the worker once you confirm work completion.';
+    'Escrow Policy: Your payment is safely held by HomeMaintenance. It is 100% auto-refunded if the worker declines or if you cancel before acceptance. 80% is released to the worker once you confirm work completion.';
   doc.text(doc.splitTextToSize(footerText, pageWidth - 40), 20, y + 8);
 
-  doc.save(`HomeCare-Booking-${booking.id}.pdf`);
+  doc.save(`HomeMaintenance-Booking-${booking.id}.pdf`);
 }

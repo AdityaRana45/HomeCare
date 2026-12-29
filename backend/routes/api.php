@@ -11,17 +11,23 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/health', function () {
-    return response()->json(['message' => 'HomeCare API is connected!']);
+    return response()->json(['message' => 'HomeMaintenance API is connected!']);
 });
 
-Route::post('/register', [AuthController::class, 'register']);
-Route::post('/login', [AuthController::class, 'login']);
-Route::post('/forgot-password', [AuthController::class, 'forgotPassword']);
-Route::post('/reset-password', [AuthController::class, 'resetPassword']);
-Route::get('/services', [ServiceController::class, 'index']);
-Route::get('/services/{service}/workers', [BookingController::class, 'workersForService']);
+Route::middleware('throttle:15,1')->group(function () {
+    Route::post('/register', [AuthController::class, 'register']);
+    Route::post('/login', [AuthController::class, 'login']);
+    Route::post('/forgot-password', [AuthController::class, 'forgotPassword']);
+    Route::post('/reset-password', [AuthController::class, 'resetPassword']);
+    Route::post('/contact-us', [ContactUsController::class, 'store']);
+});
 
-Route::middleware('auth:sanctum')->group(function () {
+Route::middleware('throttle:120,1')->group(function () {
+    Route::get('/services', [ServiceController::class, 'index']);
+    Route::get('/services/{service}/workers', [BookingController::class, 'workersForService']);
+});
+
+Route::middleware(['auth:sanctum', 'throttle:180,1'])->group(function () {
     Route::get('/user', function (Request $request) {
         return $request->user();
     });
@@ -29,8 +35,14 @@ Route::middleware('auth:sanctum')->group(function () {
 
     Route::get('/worker/profile', [WorkerProfileController::class, 'show']);
     Route::post('/worker/profile', [WorkerProfileController::class, 'store']);
+    Route::post('/worker/profile/send-password-otp', [AuthController::class, 'sendWorkerPasswordOtp']);
+    Route::post('/worker/profile/update-password', [AuthController::class, 'updateWorkerPasswordWithOtp']);
 
     Route::get('/customer/bookings', [BookingController::class, 'customerIndex']);
+    Route::put('/customer/profile', [AuthController::class, 'updateCustomerProfile']);
+    Route::post('/customer/profile/password', [AuthController::class, 'updateCustomerPassword']);
+    Route::post('/customer/profile/send-password-otp', [AuthController::class, 'sendCustomerPasswordOtp']);
+    Route::post('/customer/profile/update-password', [AuthController::class, 'updateCustomerPasswordWithOtp']);
     Route::get('/customer/bookings/{booking}', [BookingController::class, 'customerShow']);
     Route::post('/customer/bookings', [BookingController::class, 'store']);
     Route::post('/customer/bookings/checkout', [BookingController::class, 'stripeCheckout']);
@@ -43,6 +55,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/worker/bookings/{booking}/mark-done', [BookingController::class, 'workerMarkDone']);
     Route::get('/worker/withdrawals', [WithdrawalController::class, 'workerIndex']);
     Route::post('/worker/withdrawals', [WithdrawalController::class, 'workerStore']);
+    Route::post('/worker/stripe/connect', [WithdrawalController::class, 'stripeConnectStart']);
+    Route::get('/worker/stripe/status', [WithdrawalController::class, 'stripeConnectStatus']);
 
     Route::get('/admin/bookings', [BookingController::class, 'adminIndex']);
     Route::post('/admin/bookings/{booking}/force-complete', [BookingController::class, 'adminForceComplete']);
@@ -53,9 +67,13 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/admin/users', [AdminUserController::class, 'index']);
     Route::put('/admin/users/{user}', [AdminUserController::class, 'update']);
     Route::delete('/admin/users/{user}', [AdminUserController::class, 'destroy']);
+    Route::put('/admin/profile', [AdminUserController::class, 'updateProfile']);
+    Route::post('/admin/profile/send-password-otp', [AdminUserController::class, 'sendPasswordOtp']);
+    Route::post('/admin/profile/update-password', [AdminUserController::class, 'updatePasswordWithOtp']);
     Route::put('/admin/workers/{worker}', [AdminUserController::class, 'updateWorker']);
     Route::delete('/admin/workers/{worker}', [AdminUserController::class, 'destroyWorker']);
     Route::get('/admin/contact-us', [ContactUsController::class, 'index']);
+    Route::post('/admin/contact-us/{contactUs}/reply', [ContactUsController::class, 'reply']);
     Route::delete('/admin/contact-us/{contactUs}', [ContactUsController::class, 'destroy']);
 
     Route::get('/admin/services', [ServiceController::class, 'adminIndex']);
@@ -63,6 +81,4 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::put('/admin/services/{service}', [ServiceController::class, 'update']);
     Route::delete('/admin/services/{service}', [ServiceController::class, 'destroy']);
 });
-
-Route::post('/contact-us',[ContactUsController::class,'store']);
 
